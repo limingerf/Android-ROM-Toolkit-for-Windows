@@ -988,7 +988,8 @@ class ArtWindow(QMainWindow):
         try:
             for i, item in enumerate(self.controller.list_inputs(project)):
                 self.inputs[str(i)] = item; row = self.input_table.rowCount(); self.input_table.insertRow(row)
-                name = QTableWidgetItem(image_label(item["name"], item["format"]))
+                label = image_label(item["name"], item["format"]) if item["name"].lower().endswith(".img") else item["name"]
+                name = QTableWidgetItem(label)
                 name.setData(Qt.UserRole, item["name"])
                 self.input_table.setItem(row, 0, name)
                 self.input_table.setItem(row, 1, QTableWidgetItem(size_text(item["size"])))
