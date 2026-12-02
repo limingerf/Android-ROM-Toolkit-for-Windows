@@ -1,12 +1,15 @@
 # **Android ROM Toolkit for Windows**
 
-当前版本：**v1.2.11**
+当前版本：**v1.2.12**
 
-#### **v1.2.11 更新**
+#### **v1.2.12 更新**
 
-- 修复 init_boot、vendor_boot 等 boot 类镜像无法解包：workspace 指纹不再被 Cygwin 符号链接重解析点中断。
-- vendor_boot v4 的原始文件系统 ramdisk（例如 FAT 镜像）按原样保留，不再因 `bad cpio header` 解包失败。
-- 回包时恢复 ramdisk 的权限、符号链接和设备节点；解包目录新增 `ramdisk.meta.json` 元数据文件。
+- 修复没有开发者模式或管理员权限时解包直接报 `LayoutError`：目录大小写敏感改为尽力启用，失败只警告并继续；仅在镜像确实含仅大小写不同的同名项时给出明确错误。
+- 图形界面镜像列表直接显示格式，例如 `vendor.img（EXT4）`；输入文件表合并为“文件（格式）/ 大小”。
+- 修复 super 合成失败会留下半成品 `super.img`：改为暂存构建，失败保留上一份可用镜像；支持 sparse/raw 的 B 槽命名，A/B 槽位自动去重并同时暂存。
+- 设置文件和工具配置更健壮：非对象 JSON、数字/布尔设置、损坏的 `host-tools.local.json` 不再导致启动崩溃。
+- 覆盖已有输出时清理只读属性；修正超长路径和只读文件删除，以及 RangeSet 与普通值比较的异常。
+- 构建脚本为 PyInstaller 子进程强制 UTF-8，避免空值或 GBK 环境变量导致发布构建失败。
 
 #### **介绍**
 
