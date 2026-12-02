@@ -47,6 +47,16 @@ def size_text(size):
         value /= 1024
 
 
+def format_text(fmt):
+    """Return the user-facing format label for an inspected input."""
+    return FORMAT_NAMES.get(fmt, fmt or "未识别")
+
+
+def image_label(name, fmt):
+    """Show an image name together with its format, e.g. ``vendor.img（EXT4）``."""
+    return f"{name}（{format_text(fmt)}）"
+
+
 class StyledComboBox(QComboBox):
     """Use item-view painting so popup rows follow the application's theme."""
 
@@ -714,14 +724,14 @@ class ArtWindow(QMainWindow):
         bl.addLayout(top)
         tabs = QTabWidget(); tabs.setMinimumHeight(500); bl.addWidget(tabs, 1)
         input_tab = QWidget(); il = QVBoxLayout(input_tab); il.setContentsMargins(8, 8, 8, 8); il.setSpacing(12)
-        self.input_table = self._table(["文件", "格式", "大小"]); self.input_table.setMinimumHeight(240); il.addWidget(self.input_table, 1); il.addLayout(self._selection_bar(self.input_table, "输入文件"))
+        self.input_table = self._table(["文件（格式）", "大小"]); self.input_table.setMinimumHeight(240); il.addWidget(self.input_table, 1); il.addLayout(self._selection_bar(self.input_table, "输入文件"))
         action_row = QHBoxLayout(); action_row.setSpacing(8); action_row.addWidget(self._button("提取所选", self._extract, True)); self.deep = QCheckBox("Payload / super 继续解包内部 IMG"); self.deep.setChecked(True); action_row.addWidget(self.deep); action_row.addStretch(); action_row.addWidget(self._button("转为 Sparse", lambda: self._convert("sparse"))); action_row.addWidget(self._button("转为 RAW", lambda: self._convert("raw"))); il.addLayout(action_row)
         format_row = QHBoxLayout(); format_row.setSpacing(8); format_row.addWidget(QLabel("批量解包类型", objectName="muted")); self.extract_type = StyledComboBox(); self.extract_type.addItem("IMG / Sparse / Boot", "img"); self.extract_type.addItem("Payload.bin", "payload"); self.extract_type.addItem("new.dat", "dat"); self.extract_type.addItem("new.dat.br", "dat.br"); self.extract_type.addItem("WIN 分片", "win"); self.extract_type.addItem("super.img", "super"); format_row.addWidget(self.extract_type, 1); format_row.addWidget(self._button("按类型提取", self._extract_selected_type, True)); il.addLayout(format_row); tabs.addTab(input_tab, "输入文件")
         part_tab = QWidget(); pl = QVBoxLayout(part_tab); pl.setContentsMargins(8, 8, 8, 8); pl.setSpacing(12)
         self.partition_table = self._table(["分区", "原文件系统"]); self.partition_table.setMinimumHeight(300); pl.addWidget(self.partition_table, 1); pl.addLayout(self._selection_bar(self.partition_table, "工作区分区"))
         row = QHBoxLayout(); row.setSpacing(8); row.addWidget(self._button("回包所选分区", self._repack, True)); row.addWidget(self._button("打开工作区", lambda: self._open_project("WORKSPACE"))); row.addStretch(); row.addWidget(QLabel("回包格式")); self.repack_target = StyledComboBox(); self.repack_target.addItems(["IMG", "DAT", "DAT.BR"]); row.addWidget(self.repack_target); self.sparse = QCheckBox("输出 Sparse"); row.addWidget(self.sparse); pl.addLayout(row); tabs.addTab(part_tab, "工作区分区")
         super_tab = QWidget(); sl = QVBoxLayout(super_tab); sl.setContentsMargins(8, 8, 8, 8); sl.setSpacing(12)
-        self.super_table = self._table(["镜像", "来源", "大小"]); self.super_table.setMinimumHeight(260); sl.addWidget(self.super_table, 1); sl.addLayout(self._selection_bar(self.super_table, "super 镜像"))
+        self.super_table = self._table(["镜像（格式）", "来源", "大小"]); self.super_table.setMinimumHeight(260); sl.addWidget(self.super_table, 1); sl.addLayout(self._selection_bar(self.super_table, "super 镜像"))
         row = QHBoxLayout(); row.setSpacing(8); row.addWidget(self._button("合成 super.img", self._repack_super, True)); row.addStretch(); row.addWidget(QLabel("类型")); self.super_type = StyledComboBox(); self.super_type.addItems(["A-only", "A/B", "Virtual A/B"]); row.addWidget(self.super_type); self.super_sparse = QCheckBox("Sparse 输出"); row.addWidget(self.super_sparse); sl.addLayout(row); tabs.addTab(super_tab, "合成 super")
         bl.addStretch(0); layout.addWidget(box, 1)
         logbox, ll = self._card("任务日志", "后台任务输出、工具链下载和校验结果"); prog = QHBoxLayout(); self.progress = QProgressBar(); self.progress.setRange(0, 0); self.progress.hide(); prog.addWidget(self.progress, 1); self.cancel_btn = self._button("取消任务", self._cancel); self.cancel_btn.setEnabled(False); prog.addWidget(self.cancel_btn); ll.addLayout(prog); self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumBlockCount(20000); self.log.setMinimumHeight(150); ll.addWidget(self.log); layout.addWidget(logbox)
@@ -978,17 +988,31 @@ class ArtWindow(QMainWindow):
         try:
             for i, item in enumerate(self.controller.list_inputs(project)):
                 self.inputs[str(i)] = item; row = self.input_table.rowCount(); self.input_table.insertRow(row)
-                for col, value in enumerate((item["name"], FORMAT_NAMES.get(item["format"], item["format"]), size_text(item["size"]))): self.input_table.setItem(row, col, QTableWidgetItem(str(value)))
-                if item["name"].lower().endswith(".img"): self._add_super(item["name"], "INPUT", item["size"])
+                name = QTableWidgetItem(image_label(item["name"], item["format"]))
+                name.setData(Qt.UserRole, item["name"])
+                self.input_table.setItem(row, 0, name)
+                self.input_table.setItem(row, 1, QTableWidgetItem(size_text(item["size"])))
+                if item["name"].lower().endswith(".img"): self._add_super(item["name"], "INPUT", item["size"], item["format"])
             for item in self.controller.list_partitions(project):
                 self.partitions[item["name"]] = item; row = self.partition_table.rowCount(); self.partition_table.insertRow(row); self.partition_table.setItem(row, 0, QTableWidgetItem(item["name"])); self.partition_table.setItem(row, 1, QTableWidgetItem(FORMAT_NAMES.get(item["format"], item["format"])))
             for item in self.controller.list_outputs(project):
-                if item["name"].lower().endswith(".img"): self._add_super(item["name"], "OUT", item["size"])
+                if item["name"].lower().endswith(".img"): self._add_super(item["name"], "OUT", item["size"], self._image_format(item["path"]))
         except Exception as e: self.status.setText(str(e))
 
-    def _add_super(self, name, source, size):
+    @staticmethod
+    def _image_format(path):
+        try:
+            from Scripts.Primary.ImageTools import get_file_type
+            return get_file_type(Path(path))
+        except Exception:
+            return "unknown"
+
+    def _add_super(self, name, source, size, fmt="unknown"):
         row = self.super_table.rowCount(); self.super_table.insertRow(row)
-        for col, value in enumerate((name, source, size_text(size))): self.super_table.setItem(row, col, QTableWidgetItem(str(value)))
+        cell = QTableWidgetItem(image_label(name, fmt))
+        cell.setData(Qt.UserRole, name)
+        self.super_table.setItem(row, 0, cell)
+        for col, value in enumerate((source, size_text(size)), start=1): self.super_table.setItem(row, col, QTableWidgetItem(str(value)))
 
     def refresh_runtime(self):
         try: status = self.controller.toolchain_status()
@@ -1188,7 +1212,9 @@ class ArtWindow(QMainWindow):
         if not project: return
         rows = self.super_table.selectionModel().selectedRows(); sources = []
         for i in rows:
-            name = self.super_table.item(i.row(), 0).text(); source = self.super_table.item(i.row(), 1).text(); sources.append(str(self.controller.root / project / source / name))
+            cell = self.super_table.item(i.row(), 0)
+            name = cell.data(Qt.UserRole) or cell.text()
+            source = self.super_table.item(i.row(), 1).text(); sources.append(str(self.controller.root / project / source / name))
         if not sources:
             QMessageBox.information(self, "选择镜像", "请先选择要合成 super.img 的镜像。")
             return
