@@ -1235,6 +1235,14 @@ class ULTRAMAN(object):
         fsconfig_path = config_dir / f'{self.FileName}_fsconfig.txt'
         info_path = config_dir / f'{self.FileName}_info.txt'
         space_path = config_dir / f'{self.FileName}_space.txt'
+        # Windows cannot create two sibling names that differ only in case
+        # unless the destination directory carries the NTFS per-directory flag.
+        # Detect that case from the image and fail with a precise message
+        # instead of letting the second mkdir/open surface WinError 183.
+        case_sensitive = True
+        if os.name == 'nt':
+            from Scripts.Primary.Utils import is_case_sensitive_directory
+            case_sensitive = is_case_sensitive_directory(output_root)
         partition_size = os.path.getsize(self.OUTPUT_IMAGE_FILE)
         with open(self.OUTPUT_IMAGE_FILE, 'rb') as filesystem:
             filesystem.seek(1024)
@@ -1328,11 +1336,22 @@ class ULTRAMAN(object):
                     close_reader()
 
         def scan_dir(root_inode, components=()):
+            seen_names = {}
             for entry_name, entry_inode_idx, entry_type in root_inode.open_dir():
                 # ext4 preallocates empty directory slots (inode=0), commonly
                 # inside lost+found. They are not real filesystem entries.
                 if not is_valid_ext4_directory_entry(entry_name, entry_inode_idx):
                     continue
+                folded = entry_name.lower()
+                previous = seen_names.get(folded)
+                if previous is not None and previous != entry_name and not case_sensitive:
+                    raise ImageExtractionError(
+                        f'EXT4 目录包含仅大小写不同的名称: {"/".join(components) or "/"}: '
+                        f'{previous!r} / {entry_name!r}。'
+                        '当前 Windows 目录未启用大小写敏感，无法同时保存这两个名称；'
+                        '请开启 Windows 开发者模式或以管理员身份运行应用后重试，或改用 WSL。'
+                    )
+                seen_names[folded] = entry_name
                 entry_inode = root_inode.volume.get_inode(entry_inode_idx, entry_type)
                 entry_components = (*components, entry_name)
                 target = output_path(entry_components)

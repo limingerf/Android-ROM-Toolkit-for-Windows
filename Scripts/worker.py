@@ -303,6 +303,24 @@ def _sweep_stale_transactions(root):
         except OSError:
             continue
 
+def _prepare_case_sensitivity(directory):
+    """Mark the empty job root case-sensitive; return False when unavailable.
+
+    Windows only allows the NTFS per-directory flag to be set while a directory
+    is empty, and only for an account with the required privilege (Developer
+    Mode or an elevated process).  Extraction itself does not need the flag:
+    it only matters for the rare image that contains two sibling names differing
+    solely by case.  Warn and keep going instead of failing the whole job.
+    """
+    if enable_case_sensitive_directory(directory):
+        return True
+    print(
+        "警告：无法为本次解包启用 Windows 目录大小写敏感（需要开发者模式或管理员权限）。"
+        "解包将继续；仅当镜像包含仅大小写不同的同名文件或目录时，这些名称可能无法同时保留。",
+        flush=True,
+    )
+    return False
+
 def execute(request):
     controller = ArtController(request["root"])
     params = request["params"]
@@ -312,19 +330,20 @@ def execute(request):
     _sweep_stale_transactions(layout.workspace_dir)
     _sweep_stale_transactions(layout.project_dir)
     with tempfile.TemporaryDirectory(prefix=".art-job-", dir=layout.workspace_dir) as temporary:
+        case_sensitive = True
         if operation == "extract" and os.name == "nt":
             # Case sensitivity cannot be enabled on a populated directory. Set
             # the flag on the empty job root before ProjectLayout creates any
             # children; NTFS then propagates it to the extracted partition tree.
-            if not enable_case_sensitive_directory(temporary):
-                raise LayoutError(
-                    f"无法为本次解包启用 Windows 目录大小写敏感: {temporary}。"
-                    "请开启 Windows 开发者模式或以管理员身份运行应用后重试，或改用 WSL。"
-                )
+            # It is an optimisation, not a requirement: refusing to extract at
+            # all locked every account without Developer Mode or administrator
+            # rights out of payload and boot-class extraction, even though
+            # ordinary Android trees contain no case-variant siblings.
+            case_sensitive = _prepare_case_sensitivity(temporary)
         stage = ProjectLayout(Path(temporary) / "stage").initialize()
         _bind(stage, params.get("sparse", False), controller.root)
         if operation == "extract":
-            return _extract(controller, layout, stage, params)
+            return _extract(controller, layout, stage, params, case_sensitive)
         if operation == "convert":
             return _convert(controller, layout, stage, params)
         if operation == "repack":
@@ -335,15 +354,18 @@ def execute(request):
             return _repack_super(controller, layout, stage, params)
         raise ValueError("未知任务")
 
-def _extract(controller, layout, stage, params):
+def _extract(controller, layout, stage, params, case_sensitive=True):
     from Scripts.Primary.ImageTools import get_file_type
     from Scripts.Extract.image import decompress_img
-    if os.name == "nt":
+    if os.name == "nt" and case_sensitive:
         # The job's empty temporary root was marked before initialization, so
-        # these directories should inherit case sensitivity from NTFS.
+        # these directories should inherit case sensitivity from NTFS.  A
+        # missing flag only costs the ability to keep case-variant siblings
+        # apart; the extractor reports that precisely when it meets one.
         for directory in (stage.workspace_dir, stage.input_dir, stage.out_dir, stage.config_dir):
             if not enable_case_sensitive_directory(directory):
-                raise LayoutError(f"本次解包工作目录未启用大小写敏感: {directory}")
+                print(f"警告：{directory} 未继承大小写敏感标记，按普通目录继续解包。", flush=True)
+                break
     sources = params.get("sources")
     if sources is None:
         sources = [str(p) for p in layout.input_dir.iterdir() if p.is_file()
