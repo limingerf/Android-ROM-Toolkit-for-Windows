@@ -12,10 +12,10 @@
       {
         "label": "main",
         "title": "Android ROM Toolkit",
-        "width": 1320,
-        "height": 840,
+        "width": 1280,
+        "height": 760,
         "minWidth": 980,
-        "minHeight": 660,
+        "minHeight": 640,
         "decorations": false,
         "transparent": true,
         "center": true
@@ -30,6 +30,10 @@
     "targets": [
       "nsis",
       "msi"
+    ],
+    "icon": [
+      "icons/icon.ico",
+      "icons/icon.png"
     ]
   }
 }

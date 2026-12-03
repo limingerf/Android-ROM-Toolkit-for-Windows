@@ -234,6 +234,9 @@
     document.documentElement.classList.toggle('light', !dark);
     const button = document.getElementById('btn-theme-toggle');
     if (button) button.title = dark ? '切换到浅色主题' : '切换到深色主题';
+    if (isTauri) {
+      invoke('set_window_theme', { theme }).catch(() => {});
+    }
   }
 
   function beginTask(title) {

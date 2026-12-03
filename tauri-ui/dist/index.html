@@ -20,28 +20,50 @@
     }
   </script>
   <style>
-    * { box-sizing: border-box; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: transparent !important;
+    }
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
     body {
+      position: fixed;
+      inset: 0;
       font-family: 'Inter', 'Microsoft YaHei UI', system-ui, sans-serif;
       -webkit-font-smoothing: antialiased;
+      touch-action: manipulation;
     }
 
-    /* Ambient Mesh Wallpaper behind Liquid Glass */
-    .ambient-bg {
-      background:
-        radial-gradient(at 12% 18%, rgba(96, 165, 250, 0.55) 0px, transparent 48%),
-        radial-gradient(at 88% 15%, rgba(167, 139, 250, 0.50) 0px, transparent 45%),
-        radial-gradient(at 78% 85%, rgba(45, 212, 191, 0.45) 0px, transparent 50%),
-        radial-gradient(at 18% 82%, rgba(56, 189, 248, 0.45) 0px, transparent 50%),
-        linear-gradient(135deg, #dbeafe 0%, #ede9fe 50%, #ccfbf1 100%);
+    /* The native Win11 acrylic is the only backdrop.  Do not paint an opaque
+       wallpaper here or the desktop/acrylic is hidden behind a flat rectangle. */
+    #page-container, .overflow-auto, .overflow-y-auto {
+      overscroll-behavior: contain;
+      -webkit-overflow-scrolling: touch;
     }
-    .dark .ambient-bg {
-      background:
-        radial-gradient(at 14% 20%, rgba(37, 99, 235, 0.42) 0px, transparent 50%),
-        radial-gradient(at 85% 18%, rgba(124, 58, 237, 0.35) 0px, transparent 48%),
-        radial-gradient(at 80% 85%, rgba(13, 148, 136, 0.32) 0px, transparent 52%),
-        radial-gradient(at 18% 85%, rgba(14, 165, 233, 0.28) 0px, transparent 50%),
-        linear-gradient(135deg, #050814 0%, #0b1120 50%, #07131c 100%);
+    #page-container {
+      touch-action: pan-y;
+    }
+    #app-window > header {
+      background: rgba(255, 255, 255, 0.10);
+      backdrop-filter: blur(18px) saturate(150%);
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+    }
+    .dark #app-window > header {
+      background: rgba(10, 16, 28, 0.18);
+    }
+    .app-shell {
+      background: transparent;
+      border: 0;
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
     }
 
     /* Liquid Glass Surfaces */
@@ -65,7 +87,7 @@
     }
 
     .glass-panel {
-      background: rgba(255, 255, 255, 0.52);
+      background: rgba(255, 255, 255, 0.36);
       backdrop-filter: blur(22px) saturate(170%);
       -webkit-backdrop-filter: blur(22px) saturate(170%);
       border: 1px solid rgba(255, 255, 255, 0.72);
@@ -74,7 +96,7 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.85);
     }
     .dark .glass-panel {
-      background: rgba(30, 41, 59, 0.42);
+      background: rgba(23, 32, 48, 0.34);
       border: 1px solid rgba(255, 255, 255, 0.11);
       box-shadow:
         0 10px 28px -6px rgba(0, 0, 0, 0.35),
@@ -82,14 +104,14 @@
     }
 
     .glass-pill {
-      background: rgba(255, 255, 255, 0.55);
+      background: rgba(255, 255, 255, 0.40);
       backdrop-filter: blur(16px) saturate(180%);
       -webkit-backdrop-filter: blur(16px) saturate(180%);
       border: 1px solid rgba(255, 255, 255, 0.75);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(15, 23, 42, 0.06);
     }
     .dark .glass-pill {
-      background: rgba(30, 41, 59, 0.55);
+      background: rgba(23, 32, 48, 0.40);
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 10px rgba(0, 0, 0, 0.3);
     }
@@ -111,10 +133,10 @@
     ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.55); }
   </style>
 </head>
-<body class="ambient-bg text-slate-900 dark:text-slate-100 min-h-screen flex flex-col items-center justify-center p-0 sm:p-4 transition-colors duration-300">
+<body class="text-slate-900 dark:text-slate-100 h-screen w-screen overflow-hidden flex flex-col transition-colors duration-300">
 
   <!-- Floating Liquid Glass Window -->
-  <div id="app-window" class="glass-shell w-full max-w-[1440px] h-screen sm:h-[calc(100vh-2rem)] sm:min-h-[680px] sm:rounded-[26px] flex flex-col overflow-hidden transition-all duration-300">
+  <div id="app-window" class="app-shell w-full h-screen min-h-0 flex flex-col overflow-hidden transition-all duration-300">
 
     <!-- 1. Floating Glass Titlebar -->
     <header data-tauri-drag-region class="h-14 shrink-0 px-4 flex items-center justify-between gap-3 border-b border-white/40 dark:border-white/10 select-none">
@@ -202,7 +224,7 @@
       <!-- Right Column: Viewport + Floating Glass Console Dock -->
       <div class="flex-1 flex flex-col min-w-0 min-h-0 gap-3">
 
-        <main class="flex-1 min-h-0 overflow-y-auto pr-0.5" id="page-container">
+        <main class="flex-1 min-w-0 min-h-0 overflow-y-auto overflow-x-hidden pr-0.5" id="page-container">
 
           <!-- ==================== PAGE 1: WORKSPACE ==================== -->
           <section id="page-workspace" class="page-section space-y-3.5">
@@ -299,7 +321,7 @@
             </div>
 
             <!-- Sub-tab 1: INPUT FILES -->
-            <div id="imgview-input" class="img-subview flex-1 min-h-0 flex flex-col">
+            <div id="imgview-input" class="img-subview flex-1 min-w-0 min-h-0 flex flex-col">
               <div class="glass-panel flex-1 min-h-0 rounded-2xl flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 border-b border-white/40 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
@@ -321,7 +343,7 @@
                   </div>
                 </div>
 
-                <div class="flex-1 overflow-y-auto">
+                <div class="flex-1 min-w-0 overflow-auto">
                   <table class="w-full text-left border-collapse text-xs">
                     <thead class="sticky top-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md text-slate-500 dark:text-slate-400 border-b border-white/40 dark:border-white/10">
                       <tr>
@@ -353,7 +375,7 @@
             </div>
 
             <!-- Sub-tab 2: WORKSPACE PARTITIONS -->
-            <div id="imgview-workspace" class="img-subview hidden flex-1 min-h-0 flex flex-col">
+            <div id="imgview-workspace" class="img-subview hidden flex-1 min-w-0 min-h-0 flex flex-col">
               <div class="glass-panel flex-1 min-h-0 rounded-2xl flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 border-b border-white/40 dark:border-white/10 flex items-center justify-between">
                   <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
@@ -366,7 +388,7 @@
                   </button>
                 </div>
 
-                <div class="flex-1 overflow-y-auto">
+                <div class="flex-1 min-w-0 overflow-auto">
                   <table class="w-full text-left border-collapse text-xs">
                     <thead class="sticky top-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md text-slate-500 dark:text-slate-400 border-b border-white/40 dark:border-white/10">
                       <tr>
@@ -404,7 +426,7 @@
             </div>
 
             <!-- Sub-tab 3: SYNTHESIZE SUPER -->
-            <div id="imgview-super" class="img-subview hidden flex-1 min-h-0 flex flex-col">
+            <div id="imgview-super" class="img-subview hidden flex-1 min-w-0 min-h-0 flex flex-col">
               <div class="glass-panel flex-1 min-h-0 rounded-2xl flex flex-col overflow-hidden">
                 <div class="px-4 py-2.5 border-b border-white/40 dark:border-white/10 flex items-center justify-between">
                   <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
@@ -414,7 +436,7 @@
                   </label>
                 </div>
 
-                <div class="flex-1 overflow-y-auto">
+                <div class="flex-1 min-w-0 overflow-auto">
                   <table class="w-full text-left border-collapse text-xs">
                     <thead class="sticky top-0 bg-white/50 dark:bg-slate-900/50 backdrop-blur-md text-slate-500 dark:text-slate-400 border-b border-white/40 dark:border-white/10">
                       <tr>

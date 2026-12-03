@@ -197,6 +197,20 @@ fn open_local_path(path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let tint = if theme == "dark" {
+            (16, 22, 34, 150)
+        } else {
+            (255, 255, 255, 82)
+        };
+        window_vibrancy::apply_acrylic(&window, Some(tint)).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -208,7 +222,7 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window_vibrancy::apply_acrylic(&window, Some((18, 24, 38, 120)));
+                let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 82)));
             }
             Ok(())
         })
@@ -216,7 +230,8 @@ pub fn run() {
             art_call,
             start_job,
             cancel_job,
-            open_local_path
+            open_local_path,
+            set_window_theme
         ])
         .run(tauri::generate_context!())
         .expect("error while running A.R.T Tauri application");
