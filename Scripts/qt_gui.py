@@ -1,1343 +1,2598 @@
-"""Qt desktop interface for Android ROM Toolkit.
-
-The workbench uses Qt's native window/backing-store pipeline and keeps the
-controller and worker protocol in one desktop frontend.
-"""
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QTimer, Signal, QEvent, QPoint
-from PySide6.QtGui import QAction, QIcon, QFont, QPixmap, QDesktopServices, QRegion, QPainterPath, QPalette, QColor
-from PySide6.QtWidgets import (
-    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog,
-    QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QPlainTextEdit,
-    QProgressBar, QPushButton, QSpinBox, QSplitter, QStackedWidget, QTableWidget,
-    QTableWidgetItem, QTabWidget, QVBoxLayout, QWidget, QHeaderView,
-    QScrollArea, QSizePolicy, QAbstractItemView, QStyledItemDelegate,
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QRectF, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import (
+    QAction,
+    QColor,
+    QDesktopServices,
+    QFont,
+    QIcon,
+    QPainterPath,
+    QPalette,
+    QPixmap,
+    QRegion,
 )
-from PySide6.QtCore import QUrl, QRectF
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QApplication,
+    QCheckBox,
+    QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
+    QFrame,
+    QGraphicsDropShadowEffect,
+    QGridLayout,
+    QGroupBox,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QMainWindow,
+    QMessageBox,
+    QPlainTextEdit,
+    QProgressBar,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QSpinBox,
+    QSplitter,
+    QStackedWidget,
+    QStyledItemDelegate,
+    QTableWidget,
+    QTableWidgetItem,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from Scripts.application import ArtController, ROOT
+from Scripts.application import ROOT, ArtController
 from Scripts.Platform.runtime import CAPABILITIES, process_options
 from Scripts.version import APP_VERSION
 
-ANSI = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
-FORMAT_NAMES = {"ext": "EXT4", "erofs": "EROFS", "sparse": "Sparse", "boot": "Boot",
-                "vendor_boot": "Vendor boot", "payload": "Payload", "super": "Super",
-                "dat": "DAT", "dat.br": "DAT.BR", "win": "WIN", "zip": "ROM ZIP",
-                "unknown": "未识别"}
-STATE_NAMES = {"new": "可用", "incomplete": "未初始化", "unsupported": "旧版布局",
-               "invalid": "无效", "empty": "空工程"}
+
+# ---------------------------------------------------------------------------
+# Windows 11 Native DWM Acrylic & Rounded Corners Helper
+# ---------------------------------------------------------------------------
+def _apply_win11_glass(widget: QWidget, dark: bool) -> bool:
+    """Enable Windows 11 native DWM rounded corners and Acrylic backdrop when available."""
+    if sys.platform != "win32":
+        return False
+    try:
+        hwnd = int(widget.winId())
+        dwmapi = ctypes.windll.dwmapi
+        # Immersive dark mode (20)
+        dark_val = ctypes.c_int(1 if dark else 0)
+        dwmapi.DwmSetWindowAttribute(hwnd, 20, ctypes.byref(dark_val), ctypes.sizeof(dark_val))
+        # Rounded corners (33 -> DWMWCP_ROUND = 2)
+        corner_val = ctypes.c_int(2)
+        dwmapi.DwmSetWindowAttribute(hwnd, 33, ctypes.byref(corner_val), ctypes.sizeof(corner_val))
+        # System backdrop (38 -> 3 = Transient Acrylic, fallback 2 = Mica)
+        backdrop_val = ctypes.c_int(3)
+        res = dwmapi.DwmSetWindowAttribute(
+            hwnd, 38, ctypes.byref(backdrop_val), ctypes.sizeof(backdrop_val)
+        )
+        if res != 0:
+            backdrop_val = ctypes.c_int(2)
+            dwmapi.DwmSetWindowAttribute(
+                hwnd, 38, ctypes.byref(backdrop_val), ctypes.sizeof(backdrop_val)
+            )
+        return True
+    except Exception:
+        return False
 
 
-def size_text(size):
-    value = float(size)
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if value < 1024 or unit == "TiB":
-            return f"{value:.1f} {unit}"
-        value /= 1024
+def _fmt_size(size: int | float | str | None) -> str:
+    if size is None or size == "":
+        return "-"
+    if isinstance(size, str):
+        return size
+    val = float(size)
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if val < 1024.0 or unit == "TB":
+            return f"{val:.2f} {unit}" if unit != "B" else f"{int(val)} B"
+        val /= 1024.0
+    return str(size)
 
 
-def format_text(fmt):
-    """Return the user-facing format label for an inspected input."""
-    return FORMAT_NAMES.get(fmt, fmt or "未识别")
+def _image_format(path: str | Path) -> str:
+    try:
+        from Scripts.Primary.ImageTools import get_file_type
+
+        return str(get_file_type(str(path)) or "")
+    except Exception:
+        return ""
 
 
-def image_label(name, fmt):
-    """Show an image name together with its format, e.g. ``vendor.img（EXT4）``."""
+FORMAT_NAMES = {
+    "ext": "EXT4", "erofs": "EROFS", "sparse": "Sparse", "boot": "Boot",
+    "vendor_boot": "Vendor boot", "payload": "Payload", "super": "Super",
+    "dat": "DAT", "dat.br": "DAT.BR", "win": "WIN", "zip": "ROM ZIP",
+    "unknown": "未识别",
+}
+
+
+def format_text(fmt: str | None) -> str:
+    value = str(fmt or "").strip()
+    return FORMAT_NAMES.get(value.lower(), value or "未识别")
+
+
+def image_label(name: str, fmt: str | None) -> str:
     return f"{name}（{format_text(fmt)}）"
 
 
+def _add_soft_shadow(widget: QWidget, blur: int = 24, y_offset: int = 6, alpha: int = 30) -> None:
+    eff = QGraphicsDropShadowEffect(widget)
+    eff.setBlurRadius(blur)
+    eff.setOffset(0, y_offset)
+    eff.setColor(QColor(15, 23, 42, alpha))
+    widget.setGraphicsEffect(eff)
+
+
+# ---------------------------------------------------------------------------
+# Styled ComboBox (Fixes Qt Fusion popup QSS bypass)
+# ---------------------------------------------------------------------------
 class StyledComboBox(QComboBox):
-    """Use item-view painting so popup rows follow the application's theme."""
-
-    def __init__(self, parent=None):
+    def __init__(self, parent: QWidget | None = None):
         super().__init__(parent)
-        # Fusion's default combo menu delegate paints rows using menu palette
-        # roles and bypasses item selectors in the workbench stylesheet.
-        view = self.view()
-        self.setItemDelegate(QStyledItemDelegate(view))
+        self.setItemDelegate(QStyledItemDelegate(self))
 
-    def showPopup(self):
+    def showPopup(self) -> None:
         view = self.view()
-        view.ensurePolished()
-        # Include the stylesheet's row padding and popup frame; otherwise a
-        # short combo such as the theme selector elides even two characters.
-        view.setMinimumWidth(max(self.width(), view.sizeHintForColumn(0)
-                                 + 2 * view.frameWidth() + 8))
+        if view is not None:
+            fm = self.fontMetrics()
+            max_w = max((fm.horizontalAdvance(self.itemText(i)) for i in range(self.count())), default=100)
+            view.setMinimumWidth(max(self.width(), max_w + 42))
         super().showPopup()
 
 
-class EventBridge(QObject):
-    event = Signal(dict)
-
-
-class TitleBar(QFrame):
-    """Compact title bar drawn by Qt instead of the Windows frame.
-
-    The application still uses a regular top-level window and the parent
-    installs an application event filter for edge resizing.  Keeping the title
-    bar as a normal widget means it is rendered by the same backing store as
-    the rest of the page, so there is no second native frame to flash while
-    the window is resized.
+# ---------------------------------------------------------------------------
+# Liquid Glass Theme QSS & Palette
+# ---------------------------------------------------------------------------
+def build_qss(theme: str) -> str:
+    dark = theme == "dark"
+    if not dark:
+        return """
+        * {
+            font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+            font-size: 13px;
+            color: #0f172a;
+        }
+        QMainWindow, QWidget#windowShell {
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 #dbeafe, stop:0.45 #ede9fe, stop:1 #ccfbf1);
+        }
+        QFrame#titlebar {
+            background: rgba(255, 255, 255, 145);
+            border-bottom: 1px solid rgba(255, 255, 255, 190);
+        }
+        QFrame#sidebar, QFrame#glassPanel, QGroupBox#glassCard {
+            background: rgba(255, 255, 255, 165);
+            border: 1px solid rgba(255, 255, 255, 220);
+            border-radius: 16px;
+        }
+        QFrame#glassPill {
+            background: rgba(255, 255, 255, 185);
+            border: 1px solid rgba(255, 255, 255, 230);
+            border-radius: 16px;
+        }
+        QPushButton {
+            background: rgba(255, 255, 255, 195);
+            border: 1px solid rgba(203, 213, 225, 190);
+            border-radius: 14px;
+            padding: 6px 14px;
+            color: #0f172a;
+            font-weight: 500;
+        }
+        QPushButton:hover {
+            background: rgba(255, 255, 255, 240);
+            border-color: rgba(148, 163, 184, 220);
+        }
+        QPushButton:disabled {
+            opacity: 0.45;
+            color: #94a3b8;
+        }
+        QPushButton#primary {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #3b82f6, stop:1 #2563eb);
+            border: 1px solid rgba(147, 197, 253, 200);
+            color: #ffffff;
+            font-weight: 600;
+        }
+        QPushButton#primary:hover {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #2563eb, stop:1 #1d4ed8);
+        }
+        QFrame#segBar {
+            background: rgba(255, 255, 255, 150);
+            border: 1px solid rgba(255, 255, 255, 220);
+            border-radius: 18px;
+        }
+        QPushButton#segBtn {
+            background: transparent;
+            border: none;
+            border-radius: 14px;
+            padding: 6px 14px;
+            color: #475569;
+            font-weight: 500;
+        }
+        QPushButton#segBtn:hover {
+            background: rgba(255, 255, 255, 120);
+            color: #0f172a;
+        }
+        QPushButton#segBtn[active="true"] {
+            background: rgba(255, 255, 255, 235);
+            color: #1d4ed8;
+            font-weight: 600;
+            border: 1px solid rgba(255, 255, 255, 250);
+        }
+        QPushButton#navBtn {
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 12px;
+            padding: 9px 12px;
+            text-align: left;
+            color: #334155;
+            font-weight: 500;
+        }
+        QPushButton#navBtn:hover {
+            background: rgba(255, 255, 255, 130);
+            color: #0f172a;
+        }
+        QPushButton#navBtn[active="true"] {
+            background: rgba(255, 255, 255, 225);
+            border: 1px solid rgba(255, 255, 255, 250);
+            color: #2563eb;
+            font-weight: 600;
+        }
+        QPushButton#danger {
+            background: rgba(244, 63, 94, 28);
+            border: 1px solid rgba(244, 63, 94, 75);
+            color: #e11d48;
+            font-weight: 600;
+        }
+        QPushButton#danger:hover {
+            background: rgba(244, 63, 94, 48);
+        }
+        QPushButton#winCtrl {
+            background: transparent;
+            border: none;
+            border-radius: 8px;
+            padding: 0px;
+            color: #475569;
+            font-size: 13px;
+        }
+        QPushButton#winCtrl:hover {
+            background: rgba(15, 23, 42, 18);
+        }
+        QPushButton#winClose {
+            background: transparent;
+            border: none;
+            border-radius: 8px;
+            padding: 0px;
+            color: #475569;
+            font-size: 14px;
+        }
+        QPushButton#winClose:hover {
+            background: #ef4444;
+            color: #ffffff;
+        }
+        QLineEdit, QComboBox, QSpinBox {
+            background: rgba(255, 255, 255, 210);
+            border: 1px solid rgba(203, 213, 225, 210);
+            border-radius: 10px;
+            padding: 5px 10px;
+            color: #0f172a;
+        }
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
+            border: 1.5px solid #3b82f6;
+        }
+        QComboBox::drop-down {
+            border: none;
+            width: 22px;
+        }
+        QComboBox QAbstractItemView {
+            background: #ffffff;
+            border: 1px solid #cbd5e1;
+            border-radius: 10px;
+            selection-background-color: #dbeafe;
+            selection-color: #1d4ed8;
+            padding: 4px;
+            outline: 0;
+        }
+        QTableWidget, QListWidget {
+            background: rgba(255, 255, 255, 130);
+            alternate-background-color: rgba(241, 245, 249, 130);
+            border: 1px solid rgba(226, 232, 240, 180);
+            border-radius: 12px;
+            gridline-color: transparent;
+            selection-background-color: rgba(59, 130, 246, 38);
+            selection-color: #0f172a;
+            outline: 0;
+        }
+        QHeaderView::section {
+            background: rgba(248, 250, 252, 210);
+            border: none;
+            border-bottom: 1px solid rgba(203, 213, 225, 180);
+            padding: 7px 10px;
+            font-weight: 600;
+            color: #475569;
+        }
+        QLabel#pageTitle { font-size: 17px; font-weight: 700; color: #0f172a; }
+        QLabel#muted { font-size: 12px; color: #64748b; }
+        QLabel#statValue { font-size: 22px; font-weight: 700; color: #2563eb; }
+        QLabel#badgeGreen {
+            background: rgba(16, 185, 129, 32);
+            color: #047857;
+            border-radius: 10px;
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        QLabel#versionBadge {
+            background: rgba(255, 255, 255, 190);
+            border: 1px solid rgba(203, 213, 225, 170);
+            border-radius: 9px;
+            padding: 1px 7px;
+            font-size: 11px;
+            font-family: Consolas, monospace;
+            color: #475569;
+        }
+        QFrame#consoleDrawer {
+            background: rgba(15, 23, 42, 228);
+            border: 1px solid rgba(255, 255, 255, 45);
+            border-radius: 14px;
+        }
+        QFrame#consoleDrawer QLabel { color: #e2e8f0; }
+        QPlainTextEdit#consoleLog, QPlainTextEdit#darkMono {
+            background: rgba(9, 14, 26, 225);
+            color: #cbd5e1;
+            border: 1px solid rgba(255, 255, 255, 25);
+            border-radius: 10px;
+            font-family: Consolas, "JetBrains Mono", monospace;
+            font-size: 12px;
+            padding: 8px;
+        }
+        QFrame#dialogPanel {
+            background: rgba(248, 250, 255, 242);
+            border: 1px solid rgba(255, 255, 255, 250);
+            border-radius: 18px;
+        }
+        QProgressBar {
+            background: rgba(255, 255, 255, 35);
+            border: none;
+            border-radius: 4px;
+            max-height: 6px;
+        }
+        QProgressBar::chunk {
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:1 #3b82f6);
+            border-radius: 4px;
+        }
+        QScrollArea { background: transparent; border: none; }
+        QScrollArea > QWidget > QWidget { background: transparent; }
+        """
+    return """
+        * {
+            font-family: "Microsoft YaHei UI", "Segoe UI", sans-serif;
+            font-size: 13px;
+            color: #e2e8f0;
+        }
+        QMainWindow, QWidget#windowShell {
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:1,
+                stop:0 #060b19, stop:0.5 #0d1629, stop:1 #071b24);
+        }
+        QFrame#titlebar {
+            background: rgba(15, 23, 42, 175);
+            border-bottom: 1px solid rgba(255, 255, 255, 26);
+        }
+        QFrame#sidebar, QFrame#glassPanel, QGroupBox#glassCard {
+            background: rgba(24, 35, 56, 155);
+            border: 1px solid rgba(255, 255, 255, 28);
+            border-radius: 16px;
+        }
+        QFrame#glassPill {
+            background: rgba(30, 41, 59, 185);
+            border: 1px solid rgba(255, 255, 255, 34);
+            border-radius: 16px;
+        }
+        QFrame#segBar {
+            background: rgba(15, 23, 42, 175);
+            border: 1px solid rgba(255, 255, 255, 28);
+            border-radius: 18px;
+        }
+        QPushButton#segBtn {
+            background: transparent;
+            border: none;
+            border-radius: 14px;
+            padding: 6px 14px;
+            color: #94a3b8;
+            font-weight: 500;
+        }
+        QPushButton#segBtn:hover {
+            background: rgba(255, 255, 255, 18);
+            color: #f8fafc;
+        }
+        QPushButton#segBtn[active="true"] {
+            background: rgba(255, 255, 255, 42);
+            color: #ffffff;
+            font-weight: 600;
+            border: 1px solid rgba(255, 255, 255, 48);
+        }
+        QPushButton#navBtn {
+            background: transparent;
+            border: 1px solid transparent;
+            border-radius: 12px;
+            padding: 9px 12px;
+            text-align: left;
+            color: #94a3b8;
+            font-weight: 500;
+        }
+        QPushButton#navBtn:hover {
+            background: rgba(255, 255, 255, 18);
+            color: #f8fafc;
+        }
+        QPushButton#navBtn[active="true"] {
+            background: rgba(56, 189, 248, 36);
+            border: 1px solid rgba(56, 189, 248, 65);
+            color: #7dd3fc;
+            font-weight: 600;
+        }
+        QPushButton {
+            background: rgba(30, 41, 59, 195);
+            border: 1px solid rgba(148, 163, 184, 55);
+            border-radius: 14px;
+            padding: 6px 14px;
+            color: #e2e8f0;
+            font-weight: 500;
+        }
+        QPushButton:hover {
+            background: rgba(51, 65, 85, 220);
+            border-color: rgba(148, 163, 184, 100);
+        }
+        QPushButton:disabled {
+            color: #475569;
+        }
+        QPushButton#primary {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #3b82f6, stop:1 #2563eb);
+            border: 1px solid rgba(147, 197, 253, 120);
+            color: #ffffff;
+            font-weight: 600;
+        }
+        QPushButton#primary:hover {
+            background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
+                stop:0 #2563eb, stop:1 #1d4ed8);
+        }
+        QPushButton#danger {
+            background: rgba(244, 63, 94, 38);
+            border: 1px solid rgba(244, 63, 94, 90);
+            color: #fda4af;
+            font-weight: 600;
+        }
+        QPushButton#winCtrl {
+            background: transparent;
+            border: none;
+            border-radius: 8px;
+            padding: 0px;
+            color: #94a3b8;
+        }
+        QPushButton#winCtrl:hover { background: rgba(255, 255, 255, 25); color: #ffffff; }
+        QPushButton#winClose {
+            background: transparent;
+            border: none;
+            border-radius: 8px;
+            padding: 0px;
+            color: #94a3b8;
+        }
+        QPushButton#winClose:hover { background: #ef4444; color: #ffffff; }
+        QLineEdit, QComboBox, QSpinBox {
+            background: rgba(15, 23, 42, 210);
+            border: 1px solid rgba(148, 163, 184, 60);
+            border-radius: 10px;
+            padding: 5px 10px;
+            color: #f1f5f9;
+        }
+        QLineEdit:focus, QComboBox:focus, QSpinBox:focus {
+            border: 1.5px solid #38bdf8;
+        }
+        QComboBox::drop-down { border: none; width: 22px; }
+        QComboBox QAbstractItemView {
+            background: #0f172a;
+            border: 1px solid #334155;
+            border-radius: 10px;
+            selection-background-color: #1e3a8a;
+            selection-color: #e0f2fe;
+            color: #e2e8f0;
+            padding: 4px;
+            outline: 0;
+        }
+        QTableWidget, QListWidget {
+            background: rgba(15, 23, 42, 145);
+            alternate-background-color: rgba(30, 41, 59, 110);
+            border: 1px solid rgba(255, 255, 255, 22);
+            border-radius: 12px;
+            gridline-color: transparent;
+            selection-background-color: rgba(56, 189, 248, 48);
+            selection-color: #ffffff;
+            outline: 0;
+        }
+        QHeaderView::section {
+            background: rgba(15, 23, 42, 210);
+            border: none;
+            border-bottom: 1px solid rgba(255, 255, 255, 25);
+            padding: 7px 10px;
+            font-weight: 600;
+            color: #94a3b8;
+        }
+        QLabel#pageTitle { font-size: 17px; font-weight: 700; color: #f8fafc; }
+        QLabel#muted { font-size: 12px; color: #94a3b8; }
+        QLabel#statValue { font-size: 22px; font-weight: 700; color: #38bdf8; }
+        QLabel#badgeGreen {
+            background: rgba(16, 185, 129, 45);
+            color: #6ee7b7;
+            border-radius: 10px;
+            padding: 2px 8px;
+            font-size: 11px;
+            font-weight: 600;
+        }
+        QLabel#versionBadge {
+            background: rgba(30, 41, 59, 200);
+            border: 1px solid rgba(255, 255, 255, 30);
+            border-radius: 9px;
+            padding: 1px 7px;
+            font-size: 11px;
+            font-family: Consolas, monospace;
+            color: #94a3b8;
+        }
+        QFrame#consoleDrawer {
+            background: rgba(8, 13, 25, 235);
+            border: 1px solid rgba(255, 255, 255, 28);
+            border-radius: 14px;
+        }
+        QPlainTextEdit#consoleLog, QPlainTextEdit#darkMono {
+            background: rgba(5, 9, 18, 235);
+            color: #cbd5e1;
+            border: 1px solid rgba(255, 255, 255, 22);
+            border-radius: 10px;
+            font-family: Consolas, "JetBrains Mono", monospace;
+            font-size: 12px;
+            padding: 8px;
+        }
+        QFrame#dialogPanel {
+            background: rgba(17, 25, 42, 245);
+            border: 1px solid rgba(255, 255, 255, 38);
+            border-radius: 18px;
+        }
+        QProgressBar {
+            background: rgba(255, 255, 255, 25);
+            border: none;
+            border-radius: 4px;
+            max-height: 6px;
+        }
+        QProgressBar::chunk {
+            background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #38bdf8, stop:1 #3b82f6);
+            border-radius: 4px;
+        }
+        QScrollArea { background: transparent; border: none; }
+        QScrollArea > QWidget > QWidget { background: transparent; }
     """
 
-    def __init__(self, window):
-        super().__init__(window)
-        self.window = window
-        self.setObjectName("titlebar")
-        self.setFixedHeight(48)
-        self._drag_offset = None
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(16, 0, 8, 0)
-        layout.setSpacing(10)
-        icon = QLabel()
-        icon.setObjectName("titleIcon")
-        icon.setFixedSize(24, 24)
-        icon_path = window._icon_path()
-        if icon_path:
-            pixmap = QPixmap(str(icon_path)).scaled(24, 24, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-            icon.setPixmap(pixmap)
-        layout.addWidget(icon)
-        title = QLabel("Android ROM Toolkit")
-        title.setObjectName("windowTitle")
-        layout.addWidget(title)
-        subtitle = QLabel("Windows 工作台")
-        subtitle.setObjectName("windowSubtitle")
-        layout.addWidget(subtitle)
-        layout.addStretch(1)
-        self.minimize = self._button("—", "最小化", "windowMin")
-        self.maximize = self._button("□", "最大化", "windowMax")
-        self.close_button = self._button("×", "关闭", "windowClose")
-        self.minimize.clicked.connect(window.showMinimized)
-        self.maximize.clicked.connect(window._toggle_maximize)
-        self.close_button.clicked.connect(window.close)
-        layout.addWidget(self.minimize)
-        layout.addWidget(self.maximize)
-        layout.addWidget(self.close_button)
 
-    @staticmethod
-    def _button(text, tip, object_name):
-        button = QPushButton(text)
-        button.setObjectName(object_name)
-        button.setToolTip(tip)
-        button.setFixedSize(38, 32)
-        button.setFlat(True)
-        return button
+# ---------------------------------------------------------------------------
+# Frameless Liquid Glass Dialog Base
+# ---------------------------------------------------------------------------
+class StyledDialog(QDialog):
+    def __init__(self, parent: QWidget | None, title: str, subtitle: str = "", min_w: int = 440):
+        super().__init__(parent)
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Dialog)
+        self.setAttribute(Qt.WA_TranslucentBackground, True)
+        self._drag_pos: QPoint | None = None
 
-    def mouseDoubleClickEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.window._toggle_maximize()
-        super().mouseDoubleClickEvent(event)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(14, 14, 14, 14)
 
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = event.globalPosition().toPoint() - self.window.frameGeometry().topLeft()
-            event.accept()
-            return
+        self.panel = QFrame(self)
+        self.panel.setObjectName("dialogPanel")
+        self.panel.setMinimumWidth(min_w)
+        _add_soft_shadow(self.panel, blur=28, y_offset=8, alpha=55)
+        outer.addWidget(self.panel)
+
+        self.body_layout = QVBoxLayout(self.panel)
+        self.body_layout.setContentsMargins(20, 16, 20, 18)
+        self.body_layout.setSpacing(12)
+
+        top = QHBoxLayout()
+        title_col = QVBoxLayout()
+        title_col.setSpacing(2)
+        lbl = QLabel(title)
+        lbl.setStyleSheet("font-size: 15px; font-weight: 700;")
+        title_col.addWidget(lbl)
+        if subtitle:
+            sub = QLabel(subtitle)
+            sub.setObjectName("muted")
+            title_col.addWidget(sub)
+        top.addLayout(title_col, 1)
+
+        close_btn = QPushButton("×")
+        close_btn.setObjectName("winClose")
+        close_btn.setFixedSize(28, 28)
+        close_btn.clicked.connect(self.reject)
+        top.addWidget(close_btn, 0, Qt.AlignTop)
+        self.body_layout.addLayout(top)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.LeftButton:
+            self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
         super().mousePressEvent(event)
 
-    def mouseMoveEvent(self, event):
-        if self._drag_offset is not None and event.buttons() & Qt.MouseButton.LeftButton:
-            # Restore a maximized window when the user starts dragging its
-            # title bar, preserving the pointer's horizontal position.
-            if self.window.isMaximized():
-                pointer = event.globalPosition().toPoint()
-                self.window.showNormal()
-                self._drag_offset = QPoint(self.window.width() // 2, 20)
-                self.window.move(pointer - self._drag_offset)
-            else:
-                self.window.move(event.globalPosition().toPoint() - self._drag_offset)
-            event.accept()
-            return
+    def mouseMoveEvent(self, event) -> None:
+        if self._drag_pos is not None and event.buttons() & Qt.LeftButton:
+            self.move(event.globalPosition().toPoint() - self._drag_pos)
         super().mouseMoveEvent(event)
 
-    def mouseReleaseEvent(self, event):
-        self._drag_offset = None
+    def mouseReleaseEvent(self, event) -> None:
+        self._drag_pos = None
         super().mouseReleaseEvent(event)
 
 
-class StyledDialog(QDialog):
-    """Frameless rounded dialog sharing the workbench visual language."""
+# ---------------------------------------------------------------------------
+# Dialogs: New Project, Partition Picker, Repack Params, Super Params
+# ---------------------------------------------------------------------------
+class NewProjectDialog(StyledDialog):
+    def __init__(self, parent: QWidget | None):
+        super().__init__(parent, "新建 ROM 工程", "建议使用英文与数字命名，避免第三方工具路径不兼容", 420)
+        self.name_edit = QLineEdit()
+        self.name_edit.setPlaceholderText("例如 DNA_MAYFLY_ORIGIN")
+        self.body_layout.addWidget(QLabel("工程名称"))
+        self.body_layout.addWidget(self.name_edit)
 
-    def __init__(self, parent, title, minimum_size=(420, 260)):
-        super().__init__(parent)
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
-        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
-        self.setMinimumSize(*minimum_size)
-        outer = QVBoxLayout(self)
-        outer.setContentsMargins(8, 8, 8, 8)
-        outer.setSpacing(0)
-        panel = QFrame(objectName="dialogPanel")
-        outer.addWidget(panel)
-        panel_layout = QVBoxLayout(panel)
-        panel_layout.setContentsMargins(0, 0, 0, 0)
-        panel_layout.setSpacing(0)
-        header = QFrame(objectName="dialogTitlebar")
-        header_layout = QHBoxLayout(header)
-        header_layout.setContentsMargins(18, 0, 8, 0)
-        header_layout.setSpacing(8)
-        label = QLabel(title, objectName="dialogTitle")
-        header_layout.addWidget(label)
-        header_layout.addStretch(1)
-        close = QPushButton("×", objectName="dialogClose")
-        close.setFixedSize(34, 30)
-        close.setToolTip("关闭")
-        close.clicked.connect(self.reject)
-        header_layout.addWidget(close)
-        panel_layout.addWidget(header)
-        self.body = QVBoxLayout()
-        self.body.setContentsMargins(18, 16, 18, 16)
-        self.body.setSpacing(12)
-        panel_layout.addLayout(self.body, 1)
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton("创建工程")
+        ok.setObjectName("primary")
+        ok.clicked.connect(self.accept)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        self.body_layout.addLayout(btns)
+        self.name_edit.setFocus()
+
+    def project_name(self) -> str:
+        return self.name_edit.text().strip()
 
 
-class ArtWindow(QMainWindow):
-    # Without a native frame Windows never performs the non-client hit test,
-    # so the resize cursor has to follow the app's own 7px edge detection.
-    _EDGE_CURSORS = {
-        "tl": Qt.CursorShape.SizeFDiagCursor, "br": Qt.CursorShape.SizeFDiagCursor,
-        "tr": Qt.CursorShape.SizeBDiagCursor, "bl": Qt.CursorShape.SizeBDiagCursor,
-        "l": Qt.CursorShape.SizeHorCursor, "r": Qt.CursorShape.SizeHorCursor,
-        "t": Qt.CursorShape.SizeVerCursor, "b": Qt.CursorShape.SizeVerCursor,
-    }
+class RepackParamsDialog(StyledDialog):
+    """Repack parameters dialog with custom MiB image size support."""
 
-    def __init__(self, controller: ArtController):
-        super().__init__()
-        # A Qt-drawn frame avoids the native title bar's second composition
-        # surface.  The edge resize handler below keeps normal desktop window
-        # behavior without relying on platform-specific non-client painting.
-        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
-        # A translucent top-level window flickers on Windows while shrinking
-        # horizontally, so the window stays opaque and resizeEvent applies the
-        # rounded mask for the window shape.
-        self.controller = controller
-        self.events: queue.Queue = queue.Queue()
-        self.process = None
-        # Synchronous controller helpers (import/archive/tool bootstrap) run
-        # in a Python thread rather than the worker subprocess.  Keep a
-        # separate guard so a second job cannot start while one of these is
-        # still publishing files.
-        self._thread_busy = False
-        self.cancelled = False
-        self.projects = []
-        self.inputs = {}
-        self.partitions = {}
-        self.current_page = 0
-        self._log_lines = 0
-        self._action_buttons = []
-        self.ui_theme = self._load_theme()
-        self.setWindowTitle(f"Android ROM Toolkit for Windows  v{APP_VERSION}")
-        self.setMinimumSize(900, 620)
-        self.resize(1180, 760)
-        self._set_icon()
-        self._resize_margin = 7
-        self._resize_mode = None
-        self._resize_start_pos = None
-        self._resize_start_geometry = None
-        self._edge_cursor = None
-        app = QApplication.instance()
-        if app is not None:
-            app.installEventFilter(self)
-        self._apply_style()
-        self._build_ui()
-        self._enable_edge_cursor()
-        self.refresh()
-        self.timer = QTimer(self)
-        self.timer.timeout.connect(self._poll)
-        self.timer.start(80)
+    def __init__(
+        self,
+        parent: QWidget | None,
+        partitions: list[str],
+        default_target: str = "IMG",
+        default_sparse: bool = False,
+    ):
+        sub = f"已选 {len(partitions)} 个分区: {', '.join(partitions[:5])}" + (
+            " ..." if len(partitions) > 5 else ""
+        )
+        super().__init__(parent, "回包参数配置", sub, 500)
 
-    def _set_icon(self):
-        for path in (self._icon_path(),):
-            if path.is_file():
-                self.setWindowIcon(QIcon(str(path)))
-                QApplication.instance().setWindowIcon(QIcon(str(path)))
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(14)
+        grid.setVerticalSpacing(10)
+
+        self.target_combo = StyledComboBox()
+        self.target_combo.addItems(["IMG", "DAT", "DAT.BR"])
+        if default_target in ("IMG", "DAT", "DAT.BR"):
+            self.target_combo.setCurrentText(default_target)
+
+        self.fs_combo = StyledComboBox()
+        self.fs_combo.addItems(["自动（按原始文件系统）", "EXT4", "EROFS"])
+
+        self.size_mode = StyledComboBox()
+        self.size_mode.addItems(["保留原始尺寸", "自动估算", "自定义 MiB"])
+
+        self.custom_size_wrap = QWidget()
+        cs_lay = QHBoxLayout(self.custom_size_wrap)
+        cs_lay.setContentsMargins(0, 0, 0, 0)
+        cs_lay.setSpacing(6)
+        self.custom_size_input = QLineEdit("4096")
+        self.custom_size_input.setPlaceholderText("输入数值")
+        self.custom_size_unit = StyledComboBox()
+        self.custom_size_unit.addItems(["MiB", "GiB"])
+        self.custom_size_unit.setFixedWidth(74)
+        cs_lay.addWidget(self.custom_size_input, 1)
+        cs_lay.addWidget(self.custom_size_unit)
+        self.custom_size_wrap.setVisible(False)
+        self.size_mode.currentTextChanged.connect(
+            lambda t: self.custom_size_wrap.setVisible(t == "自定义 MiB")
+        )
+
+        self.comp_combo = StyledComboBox()
+        self.comp_combo.addItems(["lz4hc", "lz4", "zstd", "lzma"])
+
+        self.level_spin = QSpinBox()
+        self.level_spin.setRange(1, 12)
+        self.level_spin.setValue(9)
+
+        self.sparse_check = QCheckBox("输出 Android Sparse 镜像")
+        self.sparse_check.setChecked(default_sparse)
+
+        grid.addWidget(QLabel("输出格式"), 0, 0)
+        grid.addWidget(self.target_combo, 1, 0)
+        grid.addWidget(QLabel("目标文件系统"), 0, 1)
+        grid.addWidget(self.fs_combo, 1, 1)
+
+        grid.addWidget(QLabel("镜像大小策略"), 2, 0)
+        grid.addWidget(self.size_mode, 3, 0)
+        grid.addWidget(QLabel("自定义大小"), 2, 1)
+        grid.addWidget(self.custom_size_wrap, 3, 1)
+
+        grid.addWidget(QLabel("EROFS 压缩算法"), 4, 0)
+        grid.addWidget(self.comp_combo, 5, 0)
+        grid.addWidget(QLabel("EROFS 压缩等级 (1-12)"), 4, 1)
+        grid.addWidget(self.level_spin, 5, 1)
+
+        self.body_layout.addLayout(grid)
+        self.body_layout.addWidget(self.sparse_check)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton("确认开始回包")
+        ok.setObjectName("primary")
+        ok.clicked.connect(self._validate_and_accept)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        self.body_layout.addLayout(btns)
+
+    def _validate_and_accept(self) -> None:
+        if self.size_mode.currentText() == "自定义 MiB":
+            try:
+                val = float(self.custom_size_input.text().strip())
+                if val <= 0:
+                    raise ValueError
+            except ValueError:
+                QMessageBox.warning(self, "参数错误", "请输入大于 0 的自定义镜像大小数值。")
                 return
+        self.accept()
 
-    def resizeEvent(self, event):
-        super().resizeEvent(event)
-        # Clip the translucent top-level window to the same radius as the
-        # content. Maximized windows use the full desktop rectangle.
-        if self.isMaximized():
-            self.clearMask()
-            return
-        path = QPainterPath()
-        path.addRoundedRect(QRectF(self.rect()), 18, 18)
-        self.setMask(QRegion(path.toFillPolygon().toPolygon()))
-
-    @staticmethod
-    def _icon_path():
-        root = Path(getattr(sys, "_MEIPASS", ROOT))
-        for path in (root / "assets" / "android-rom-toolkit.ico",
-                     ROOT / "assets" / "android-rom-toolkit.ico",
-                     ROOT / "art-res" / "android-rom-toolkit.ico"):
-            if path.is_file():
-                return path
-        return root / "assets" / "android-rom-toolkit.ico"
-
-    def _toggle_maximize(self):
-        # Maximized windows have no resizable edges; forget the cached shape
-        # so the next hover move re-applies the correct cursor.
-        self._edge_cursor = None
-        self.unsetCursor()
-        if self.isMaximized():
-            self.showNormal()
-            self.titlebar.maximize.setText("□")
-            self.titlebar.maximize.setToolTip("最大化")
+    def options(self) -> dict:
+        size_text = self.size_mode.currentText()
+        if size_text == "保留原始尺寸":
+            image_size = "original"
+        elif size_text == "自动估算":
+            image_size = "auto"
         else:
-            self.showMaximized()
-            self.titlebar.maximize.setText("❐")
-            self.titlebar.maximize.setToolTip("还原")
-
-    def eventFilter(self, watched, event):
-        """Provide native-like edge resizing for the frameless window.
-
-        The filter is installed on QApplication so it also receives mouse
-        events delivered to child widgets.  Geometry is changed directly from
-        the original rectangle and pointer delta, avoiding a layout rebuild on
-        every move and keeping resize repainting smooth.
-        """
-        # QApplication sees events for file dialogs and other top-level
-        # windows as well.  Only handle events belonging to this window's
-        # widget tree; otherwise opening a native dialog could accidentally
-        # begin a resize because its screen coordinates map outside our frame.
-        in_window = watched is self or (isinstance(watched, QWidget) and self.isAncestorOf(watched))
-        if in_window and event.type() in (QEvent.Type.MouseButtonPress,
-                                          QEvent.Type.MouseMove,
-                                          QEvent.Type.MouseButtonRelease):
-            if self.isMaximized() or not self.isVisible():
-                return super().eventFilter(watched, event)
-            point = event.globalPosition().toPoint()
-            local = self.mapFromGlobal(point)
-            if event.type() == QEvent.Type.MouseButtonPress and event.button() == Qt.MouseButton.LeftButton:
-                mode = self._resize_hit_test(local)
-                if mode:
-                    self._resize_mode = mode
-                    self._edge_cursor = self._EDGE_CURSORS[mode]
-                    self.setCursor(self._edge_cursor)
-                    self._resize_start_pos = point
-                    handle = self.windowHandle()
-                    edges = {"l": Qt.Edge.LeftEdge, "r": Qt.Edge.RightEdge,
-                             "t": Qt.Edge.TopEdge, "b": Qt.Edge.BottomEdge}
-                    edge_flags = Qt.Edges()
-                    for side, edge in edges.items():
-                        if side in mode:
-                            edge_flags |= edge
-                    if handle and edge_flags and handle.startSystemResize(edge_flags):
-                        self._resize_mode = None
-                        return True
-                    self._resize_start_geometry = self.geometry()
-                    return True
-            elif event.type() == QEvent.Type.MouseMove and not (event.buttons() & Qt.MouseButton.LeftButton):
-                self._resize_mode = None
-                self._update_edge_cursor(local)
-            elif event.type() == QEvent.Type.MouseMove and self._resize_mode:
-                if event.buttons() & Qt.MouseButton.LeftButton:
-                    self._resize_by_delta(point)
-                    return True
-                self._resize_mode = None
-            elif event.type() == QEvent.Type.MouseButtonRelease and self._resize_mode:
-                self._resize_by_delta(point)
-                self._resize_mode = None
-                self._update_edge_cursor(local)
-                return True
-            elif event.type() == QEvent.Type.MouseButtonRelease:
-                self._update_edge_cursor(local)
-        return super().eventFilter(watched, event)
-
-    def _resize_hit_test(self, point):
-        margin = self._resize_margin
-        x, y, width, height = point.x(), point.y(), self.width(), self.height()
-        left, right = x <= margin, x >= width - margin
-        top, bottom = y <= margin, y >= height - margin
-        if top and left: return "tl"
-        if top and right: return "tr"
-        if bottom and left: return "bl"
-        if bottom and right: return "br"
-        if left: return "l"
-        if right: return "r"
-        if top: return "t"
-        if bottom: return "b"
-        return None
-
-    def _resize_by_delta(self, point):
-        if self._resize_start_geometry is None or self._resize_start_pos is None:
-            return
-        delta = point - self._resize_start_pos
-        geometry = self._resize_start_geometry
-        left, top, width, height = geometry.x(), geometry.y(), geometry.width(), geometry.height()
-        min_width, min_height = self.minimumWidth(), self.minimumHeight()
-        mode = self._resize_mode or ""
-        if "l" in mode:
-            new_left = min(left + delta.x(), left + width - min_width)
-            width += left - new_left; left = new_left
-        if "r" in mode:
-            width = max(min_width, width + delta.x())
-        if "t" in mode:
-            new_top = min(top + delta.y(), top + height - min_height)
-            height += top - new_top; top = new_top
-        if "b" in mode:
-            height = max(min_height, height + delta.y())
-        self.setGeometry(left, top, width, height)
-
-    def _enable_edge_cursor(self):
-        # Frameless windows get no native non-client hit test, and Qt does
-        # not deliver button-less mouse moves by default.  Track hover moves
-        # so the edge cursor can follow the window's own hit test.
-        self.setMouseTracking(True)
-        for widget in self.findChildren(QWidget):
-            widget.setMouseTracking(True)
-
-    def _update_edge_cursor(self, local):
-        mode = None if self.isMaximized() else self._resize_hit_test(local)
-        shape = self._EDGE_CURSORS.get(mode)
-        if shape == self._edge_cursor:
-            return
-        self._edge_cursor = shape
-        if shape is None:
-            self.unsetCursor()
-        else:
-            self.setCursor(shape)
-
-    def _apply_style(self):
-        # Fusion uses Qt's cross-platform controls and lets DWM composite one
-        # backing store instead of hundreds of child windows.
-        app = QApplication.instance()
-        app.setStyle("Fusion")
-        dark = self.ui_theme == "dark"
-        palette = QPalette()
-        colors = {
-            QPalette.ColorRole.Window: "#101721" if dark else "#eef3fb",
-            QPalette.ColorRole.WindowText: "#ecf2fc" if dark else "#142238",
-            QPalette.ColorRole.Base: "#172235" if dark else "#f8fbff",
-            QPalette.ColorRole.AlternateBase: "#1d293d" if dark else "#f3f7fd",
-            QPalette.ColorRole.Text: "#ecf2fc" if dark else "#142238",
-            QPalette.ColorRole.Button: "#223653" if dark else "#eef3fb",
-            QPalette.ColorRole.ButtonText: "#ecf2fc" if dark else "#1c355b",
-            QPalette.ColorRole.Highlight: "#294a72" if dark else "#d7e7ff",
-            QPalette.ColorRole.HighlightedText: "#eff6ff" if dark else "#173c70",
-            QPalette.ColorRole.ToolTipBase: "#172235" if dark else "#f7faff",
-            QPalette.ColorRole.ToolTipText: "#ecf2fc" if dark else "#142238",
-            QPalette.ColorRole.PlaceholderText: "#95a8c3" if dark else "#6c7d96",
+            raw_val = float(self.custom_size_input.text().strip())
+            mib = raw_val * 1024.0 if self.custom_size_unit.currentText() == "GiB" else raw_val
+            image_size = str(max(1, int(mib)))
+        return {
+            "target": {"IMG": "img", "DAT": "dat", "DAT.BR": "dat.br"}[self.target_combo.currentText()],
+            "sparse": self.sparse_check.isChecked(),
+            "filesystem": {
+                "自动（按原始文件系统）": "auto",
+                "EXT4": "ext",
+                "EROFS": "erofs",
+            }[self.fs_combo.currentText()],
+            "image_size": image_size,
+            "erofs_compressor": self.comp_combo.currentText(),
+            "erofs_level": self.level_spin.value(),
         }
-        for role, color in colors.items():
-            palette.setColor(role, QColor(color))
-        for role in (QPalette.ColorRole.WindowText, QPalette.ColorRole.Text,
-                     QPalette.ColorRole.ButtonText, QPalette.ColorRole.HighlightedText):
-            palette.setColor(QPalette.ColorGroup.Disabled, role,
-                             QColor("#7487a3" if dark else "#8292aa"))
-        app.setPalette(palette)
-        sheet = """
-            * { font-family: 'Microsoft YaHei UI'; font-size: 10pt; }
-            QWidget { color: #142238; }
-            QMainWindow { background: transparent; }
-            QWidget#root, QWidget#windowBody, QStackedWidget { background: #eef3fb; }
-            QWidget#root { border-radius: 18px; }
-            QFrame#titlebar { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #e6edff, stop:0.52 #f6f8ff, stop:1 #e6f8f6); border-bottom: 1px solid #d4e0f2; }
-            QFrame#dialogPanel { background: #f7faff; border: 1px solid #c9d9ef; border-radius: 16px; }
-            QFrame#dialogTitlebar { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #e6edff, stop:1 #e7f7f4); border-top-left-radius: 16px; border-top-right-radius: 16px; min-height: 44px; }
-            QLabel#dialogTitle { font-size: 11pt; font-weight: 700; color: #1b355b; }
-            QPushButton#dialogClose { border: 0; border-radius: 7px; background: transparent; color: #61728b; font-size: 16pt; padding: 0; }
-            QPushButton#dialogClose:hover { background: #e05e78; color: white; }
-            QLabel#windowTitle { font-size: 11pt; font-weight: 700; color: #17253c; }
-            QLabel#windowSubtitle { color: #6e7d95; font-size: 9pt; }
-            QLabel#titleIcon { background: transparent; }
-            QPushButton#windowMin, QPushButton#windowMax, QPushButton#windowClose { border: 0; border-radius: 7px; background: transparent; color: #52627a; font-size: 14pt; padding: 0; }
-            QPushButton#windowMin:hover, QPushButton#windowMax:hover { background: rgba(77, 112, 172, 35); color: #1e3a63; }
-            QPushButton#windowClose:hover { background: #df5d78; color: white; }
-            QFrame#sidebar { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #e7edfb, stop:0.48 #e9f4ff, stop:1 #e2f5f2); border-right: 1px solid #d5e0f0; }
-            QScrollArea#pageScroll { background: transparent; border: 0; }
-            QScrollBar:vertical { background: transparent; width: 10px; margin: 5px 0; }
-            QScrollBar::handle:vertical { background: #b8c9e3; border-radius: 5px; min-height: 32px; }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
-            QFrame#card, QGroupBox { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 rgba(255,255,255,235), stop:1 rgba(241,248,255,220)); border: 1px solid rgba(196,211,232,210); border-radius: 14px; }
-            QGroupBox { margin-top: 12px; padding: 18px 12px 12px 12px; }
-            QGroupBox::title { subcontrol-origin: margin; left: 16px; padding: 0 7px; font-weight: 700; color: #1c3356; background: #eef3fb; }
-            QLabel#muted { color: #6c7d96; }
-            QLabel#dialogHint { color: #466b9f; font-weight: 700; padding-bottom: 2px; }
-            QLabel#title { font-size: 20pt; font-weight: 750; color: #14294a; }
-            QPushButton { border: 1px solid #b9cce6; border-radius: 9px; padding: 8px 15px; background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 rgba(255,255,255,245), stop:0.58 rgba(239,246,255,235), stop:1 rgba(231,249,246,230)); color: #1c355b; }
-            QPushButton#secondary { min-height: 34px; font-weight: 600; }
-            QPushButton:hover { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #f9fcff, stop:0.58 #e0edff, stop:1 #d9f5f0); border-color: #638bd2; }
-            QPushButton:pressed { background: #d2e1fb; padding-top: 9px; }
-            QPushButton#primary { color: white; background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #3c70d6, stop:1 #517fde); border-color: #3c70d6; font-weight: 650; }
-            QPushButton#primary:hover { background: #315dbb; }
-            QPushButton#primary:pressed { background: #264d9e; }
-            QPushButton:disabled { color: #9daabe; background: #e5ebf4; }
-            QListWidget#nav { background: transparent; border: 0; outline: 0; }
-            QListWidget#nav::item { padding: 12px 14px; margin: 4px 0; border-radius: 9px; color: #60718d; }
-            QListWidget#nav::item:hover { background: rgba(255,255,255,135); color: #274774; }
-            QListWidget#nav::item:selected { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #d4e3ff, stop:1 #dff4f3); color: #173c70; font-weight: 700; }
-            QLineEdit, QComboBox, QSpinBox { background: rgba(255,255,255,235); border: 1px solid #c4d1e5; border-radius: 7px; padding: 6px; selection-background-color: #8eb2ee; }
-            QLineEdit:focus, QComboBox:focus, QSpinBox:focus { border: 1px solid #638bd2; }
-            QAbstractItemView { color: #142238; selection-background-color: #d7e7ff; selection-color: #173c70; }
-            QComboBox QAbstractItemView, QListWidget { background: #f8fbff; color: #142238; border: 1px solid #c9d9ef; border-radius: 9px; padding: 4px; outline: 0; selection-background-color: #d7e7ff; selection-color: #173c70; }
-            QComboBox QAbstractItemView::item, QListWidget::item { padding: 8px 10px; border-radius: 7px; }
-            QComboBox QAbstractItemView::item:hover, QListWidget::item:hover { background: #e7f0ff; color: #142238; }
-            QComboBox QAbstractItemView::item:selected, QListWidget::item:selected { background: #d7e7ff; color: #173c70; }
-            QTableWidget { background: rgba(255,255,255,220); alternate-background-color: #f3f7fd; border: 1px solid #cedbeb; border-radius: 9px; gridline-color: #e3eaf3; selection-background-color: #d5e6ff; selection-color: #173c70; }
-            QHeaderView::section { background: #e6edf7; padding: 8px; border: 0; font-weight: 650; color: #365174; }
-            QPlainTextEdit { background: #f2f6fb; border: 1px solid #cedbeb; border-radius: 8px; font-family: Consolas; }
-            QProgressBar { border: 0; background: #dfe8f4; border-radius: 5px; height: 9px; text-visible: false; }
-            QProgressBar::chunk { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #3d73d9, stop:1 #51b6c3); border-radius: 5px; }
-            QTabWidget::pane { border: 1px solid #d2deee; border-radius: 10px; background: rgba(255,255,255,110); top: -1px; }
-            QTabBar::tab { background: transparent; color: #6d7d95; padding: 9px 16px; margin-right: 3px; border-radius: 8px; }
-            QTabBar::tab:hover { background: #e6effe; }
-            QTabBar::tab:selected { background: #d6e5ff; color: #204a85; font-weight: 700; }
-            QCheckBox { spacing: 7px; color: #51647f; }
-            QSplitter::handle { background: #d4dfed; }
-            QDialogButtonBox QPushButton { min-width: 78px; }
-        """
-        if self.ui_theme == "dark":
-            sheet += """
-                QWidget { color: #ecf2fc; }
-                QMainWindow { background: transparent; }
-                QWidget#root, QWidget#windowBody, QStackedWidget { background: #101721; }
-                QFrame#dialogPanel { background: #172235; border-color: #38506e; }
-                QFrame#dialogTitlebar { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #1b2b48, stop:1 #173737); border-color: #38506e; }
-                QLabel#dialogTitle { color: #edf4ff; }
-                QPushButton#dialogClose { color: #b9c9e1; }
-                QFrame#titlebar { background: qlineargradient(x1:0, y1:0, x2:1, y2:0, stop:0 #192743, stop:0.52 #1d2638, stop:1 #173736); border-color: #2f4463; }
-                QLabel#windowTitle { color: #edf4ff; } QLabel#windowSubtitle { color: #9eafc9; }
-                QPushButton#windowMin, QPushButton#windowMax, QPushButton#windowClose { color: #b9c9e1; }
-                QPushButton#windowMin:hover, QPushButton#windowMax:hover { background: rgba(120, 160, 230, 55); color: #fff; }
-                QFrame#sidebar { background: qlineargradient(x1:0, y1:0, x2:0, y2:1, stop:0 #172239, stop:0.5 #15283a, stop:1 #143331); border-color: #2b3e57; }
-                QScrollBar::handle:vertical { background: #405b7e; }
-                QFrame#card, QGroupBox, QTableWidget, QLineEdit, QComboBox, QSpinBox { background: rgba(26,37,55,230); border-color: #334962; }
-                QGroupBox::title { background: #101721; color: #d5e3fb; }
-                QLabel#muted { color: #95a8c3; }
-                QLabel#dialogHint { color: #b9d5ff; }
-                QLabel#title { color: #edf4ff; }
-                QPushButton { background: qlineargradient(x1:0, y1:0, x2:1, y2:1, stop:0 #223653, stop:1 #1a3039); color: #ecf2fc; border-color: #3c526f; }
-                QPushButton:pressed { background: #14243b; }
-                QPushButton:hover { background: #263d60; }
-                QPushButton:disabled { color: #7487a3; background: #1b283a; border-color: #33415a; }
-                QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled { color: #7487a3; }
-                QListWidget#nav::item { color: #aebed5; }
-                QListWidget#nav::item:hover { background: #263d60; color: #ecf2fc; }
-                QListWidget#nav::item:selected { background: #294467; color: #f4f8ff; }
-                QPlainTextEdit { background: #101925; color: #cbd9ef; border-color: #33415a; }
-                QTableWidget { alternate-background-color: #1d293d; gridline-color: #2a3850; selection-background-color: #294a72; selection-color: #eff6ff; }
-                QHeaderView::section { background: #202e44; color: #c8d8ef; }
-                QTabBar::tab:selected { background: #294a72; color: #eff6ff; }
-                QTabWidget::pane { border-color: #324860; background: rgba(20,31,46,140); }
-                QAbstractItemView { color: #ecf2fc; selection-background-color: #294a72; selection-color: #eff6ff; }
-                QComboBox QAbstractItemView, QListWidget { background: #172235; color: #ecf2fc; border-color: #38506e; selection-background-color: #294a72; selection-color: #eff6ff; }
-                QComboBox QAbstractItemView::item:hover, QListWidget::item:hover { background: #263d60; color: #ecf2fc; }
-                QComboBox QAbstractItemView::item:selected, QListWidget::item:selected { background: #294a72; color: #eff6ff; }
-                QCheckBox { color: #aebed5; }
-                QSplitter::handle { background: #2f4158; }
-            """
-        app.setStyleSheet(sheet)
 
-    def _settings_path(self):
+
+class SuperParamsDialog(StyledDialog):
+    """Super synthesis dialog with dynamic group and custom SUPER_SIZE support."""
+
+    def __init__(
+        self,
+        parent: QWidget | None,
+        count: int,
+        default_type: str = "Virtual A/B",
+        default_sparse: bool = True,
+        current_settings: dict | None = None,
+    ):
+        super().__init__(parent, "合成 Super 参数配置", f"已选 {count} 个镜像参与合成", 460)
+        cfg = current_settings or {}
+
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self.super_type = StyledComboBox()
+        self.super_type.addItems(["A-only", "A/B", "Virtual A/B"])
+        if default_type in ("A-only", "A/B", "Virtual A/B"):
+            self.super_type.setCurrentText(default_type)
+
+        self.group_combo = StyledComboBox()
+        self.group_combo.addItems(["qti_dynamic_partitions", "google_dynamic_partitions"])
+        cur_grp = str(cfg.get("GROUP_NAME", "qti_dynamic_partitions"))
+        if cur_grp in ("qti_dynamic_partitions", "google_dynamic_partitions"):
+            self.group_combo.setCurrentText(cur_grp)
+
+        self.size_combo = StyledComboBox()
+        self.size_combo.addItems(["保持当前设置", "9126805504 (8.5 GiB)", "12884901888 (12 GiB)", "自定义大小..."])
+
+        self.custom_wrap = QWidget()
+        cw = QHBoxLayout(self.custom_wrap)
+        cw.setContentsMargins(0, 0, 0, 0)
+        cw.setSpacing(6)
+        self.custom_val = QLineEdit(str(cfg.get("SUPER_SIZE", "9126805504")))
+        self.custom_unit = StyledComboBox()
+        self.custom_unit.addItems(["Bytes", "MiB", "GiB"])
+        self.custom_unit.setFixedWidth(80)
+        cw.addWidget(self.custom_val, 1)
+        cw.addWidget(self.custom_unit)
+        self.custom_wrap.setVisible(False)
+        self.size_combo.currentTextChanged.connect(
+            lambda t: self.custom_wrap.setVisible(t == "自定义大小...")
+        )
+
+        self.sparse_check = QCheckBox("输出 Sparse 镜像")
+        self.sparse_check.setChecked(default_sparse)
+
+        form.addRow("分区方案", self.super_type)
+        form.addRow("动态分区组名", self.group_combo)
+        form.addRow("Super 总大小", self.size_combo)
+        form.addRow("", self.custom_wrap)
+        form.addRow("", self.sparse_check)
+        self.body_layout.addLayout(form)
+
+        btns = QHBoxLayout()
+        btns.addStretch(1)
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        ok = QPushButton("确认合成 super.img")
+        ok.setObjectName("primary")
+        ok.clicked.connect(self._validate_and_accept)
+        btns.addWidget(cancel)
+        btns.addWidget(ok)
+        self.body_layout.addLayout(btns)
+
+    def _validate_and_accept(self) -> None:
+        if self.size_combo.currentText() == "自定义大小...":
+            try:
+                val = float(self.custom_val.text().strip())
+                if val <= 0:
+                    raise ValueError
+            except ValueError:
+                QMessageBox.warning(self, "参数错误", "请输入有效的自定义 Super 大小。")
+                return
+        self.accept()
+
+    def result_config(self) -> tuple[int, bool, dict]:
+        stype = {"A-only": 0, "A/B": 1, "Virtual A/B": 2}[self.super_type.currentText()]
+        updates: dict[str, str] = {"GROUP_NAME": self.group_combo.currentText()}
+        sz_choice = self.size_combo.currentText()
+        if sz_choice.startswith("9126805504"):
+            updates["SUPER_SIZE"] = "9126805504"
+        elif sz_choice.startswith("12884901888"):
+            updates["SUPER_SIZE"] = "12884901888"
+        elif sz_choice == "自定义大小...":
+            val = float(self.custom_val.text().strip())
+            unit = self.custom_unit.currentText()
+            if unit == "GiB":
+                byte_sz = int(val * 1024 * 1024 * 1024)
+            elif unit == "MiB":
+                byte_sz = int(val * 1024 * 1024)
+            else:
+                byte_sz = int(val)
+            updates["SUPER_SIZE"] = str(max(1, byte_sz))
+        return stype, self.sparse_check.isChecked(), updates
+
+
+# ---------------------------------------------------------------------------
+# Main Application Window (Liquid Glass Desktop Workbench)
+# ---------------------------------------------------------------------------
+class ArtWindow(QMainWindow):
+    def __init__(self, root: Path | str | None = None):
+        super().__init__()
+        self.controller = ArtController(root or ROOT)
+        self.ui_theme = self._load_theme()
+        self.events: queue.Queue[dict] = queue.Queue()
+        self.process: subprocess.Popen | None = None
+        self._thread_busy = False
+        self.inputs: dict[str, dict] = {}
+        self.current_page = 0
+        self.sidebar_collapsed = False
+        self.console_expanded = False
+        self._drag_pos: QPoint | None = None
+        self._resize_edge: Qt.Edges | None = None
+        self._resize_start_geom = None
+        self._resize_start_pos = None
+        self._edge_cursor_active = False
+
+        self.setWindowTitle("Android ROM Toolkit")
+        self.setWindowFlags(Qt.FramelessWindowHint | Qt.Window)
+        self.resize(1280, 820)
+        self.setMinimumSize(980, 660)
+
+        self._build_ui()
+        self._apply_theme()
+
+        self.poll_timer = QTimer(self)
+        self.poll_timer.setInterval(80)
+        self.poll_timer.timeout.connect(self._poll)
+        self.poll_timer.start()
+
+        self.refresh_projects()
+        self.refresh_runtime()
+        self.refresh_plugins()
+        self._switch_page(1)  # Default to Image Pipeline for fast daily workflow
+
+        QApplication.instance().installEventFilter(self)
+
+    # ---------------- Theme Persistence ----------------
+    def _settings_path(self) -> Path:
         path = self.controller.root / "art-res" / "ui-settings.json"
         path.parent.mkdir(parents=True, exist_ok=True)
         return path
 
-    def _load_theme(self):
+    def _load_theme(self) -> str:
         try:
-            value = json.loads(self._settings_path().read_text(encoding="utf-8")).get("theme", "light")
-            return value if value in {"light", "dark"} else "light"
-        except (OSError, ValueError, TypeError):
+            data = json.loads(self._settings_path().read_text(encoding="utf-8"))
+            theme = data.get("theme", "light")
+            return theme if theme in ("light", "dark") else "light"
+        except Exception:
             return "light"
 
-    def _save_theme(self):
+    def _save_theme(self) -> None:
         try:
-            self._settings_path().write_text(json.dumps({"theme": self.ui_theme}, ensure_ascii=False, indent=2), encoding="utf-8")
-        except OSError:
+            self._settings_path().write_text(
+                json.dumps({"theme": self.ui_theme}, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
+        except Exception:
             pass
 
-    def _change_theme(self, value):
-        self.ui_theme = "dark" if value == "深色" else "light"
+    def _toggle_theme(self) -> None:
+        self.ui_theme = "dark" if self.ui_theme == "light" else "light"
         self._save_theme()
-        self._apply_style()
+        self._apply_theme()
 
-    def _build_ui(self):
-        root = QWidget(objectName="root")
-        self.setCentralWidget(root)
-        outer = QVBoxLayout(root)
-        outer.setContentsMargins(0, 0, 0, 0)
-        outer.setSpacing(0)
-        self.titlebar = TitleBar(self)
-        outer.addWidget(self.titlebar)
-        body = QWidget(objectName="windowBody")
-        shell = QHBoxLayout(body)
-        shell.setContentsMargins(0, 0, 0, 0)
-        shell.setSpacing(0)
-        outer.addWidget(body, 1)
-        sidebar = QFrame(objectName="sidebar")
-        sidebar.setFixedWidth(225)
-        side_layout = QVBoxLayout(sidebar)
-        side_layout.setContentsMargins(20, 28, 20, 20)
-        brand = QLabel("▣  A.R.T")
-        brand.setStyleSheet("font-size: 19pt; font-weight: 700; color: #234a83;")
-        side_layout.addWidget(brand)
-        sub = QLabel("ANDROID ROM TOOLKIT")
-        sub.setObjectName("muted")
-        side_layout.addWidget(sub)
-        side_layout.addSpacing(22)
-        self.nav = QListWidget(objectName="nav")
-        self.nav.addItems(["工作台", "镜像处理", "工具链", "高级工具", "MCP 连接"])
-        self.nav.currentRowChanged.connect(self._show_page)
-        side_layout.addWidget(self.nav)
-        side_layout.addStretch()
-        foot = QLabel("Windows · Linux\n桌面界面  /  CLI  /  MCP")
-        foot.setObjectName("muted")
-        side_layout.addWidget(foot)
-        shell.addWidget(sidebar)
-        main = QWidget()
-        ml = QVBoxLayout(main)
-        ml.setContentsMargins(28, 22, 28, 18)
-        header = QHBoxLayout()
-        titles = QVBoxLayout()
-        self.page_title = QLabel("工作台", objectName="title")
-        self.page_subtitle = QLabel("管理 ROM 工程，保留每次构建的输入、工作区和产物", objectName="muted")
-        titles.addWidget(self.page_title); titles.addWidget(self.page_subtitle)
-        header.addLayout(titles); header.addStretch()
-        header.addWidget(QLabel("当前工程"))
+    def _apply_theme(self) -> None:
+        self.setStyleSheet(build_qss(self.ui_theme))
+        self.theme_btn.setText("日" if self.ui_theme == "dark" else "月")
+        if hasattr(self, "theme_combo"):
+            self.theme_combo.blockSignals(True)
+            self.theme_combo.setCurrentText("深色" if self.ui_theme == "dark" else "浅色")
+            self.theme_combo.blockSignals(False)
+        _apply_win11_glass(self, self.ui_theme == "dark")
+
+    # ---------------- UI Construction ----------------
+    def _build_ui(self) -> None:
+        shell = QWidget(self)
+        shell.setObjectName("windowShell")
+        self.setCentralWidget(shell)
+
+        root_lay = QVBoxLayout(shell)
+        root_lay.setContentsMargins(0, 0, 0, 0)
+        root_lay.setSpacing(0)
+
+        # 1. Unified Titlebar
+        self.titlebar = QFrame()
+        self.titlebar.setObjectName("titlebar")
+        self.titlebar.setFixedHeight(52)
+        tb = QHBoxLayout(self.titlebar)
+        tb.setContentsMargins(14, 0, 10, 0)
+        tb.setSpacing(10)
+
+        self.btn_sidebar = QPushButton("☰")
+        self.btn_sidebar.setFixedSize(32, 32)
+        self.btn_sidebar.setToolTip("折叠/展开侧边栏")
+        self.btn_sidebar.clicked.connect(self._toggle_sidebar)
+        tb.addWidget(self.btn_sidebar)
+
+        title_lbl = QLabel("Android ROM Toolkit")
+        title_lbl.setStyleSheet("font-size: 14px; font-weight: 700;")
+        ver_lbl = QLabel(f"v{APP_VERSION}")
+        ver_lbl.setObjectName("versionBadge")
+        tb.addWidget(title_lbl)
+        tb.addWidget(ver_lbl)
+        tb.addStretch(1)
+
+        # Center Project Pill
+        proj_pill = QFrame()
+        proj_pill.setObjectName("glassPill")
+        pp = QHBoxLayout(proj_pill)
+        pp.setContentsMargins(10, 3, 6, 3)
+        pp.setSpacing(6)
+        p_lbl = QLabel("工程")
+        p_lbl.setObjectName("muted")
         self.project_combo = StyledComboBox()
-        self.project_combo.setMinimumWidth(190)
-        self.project_combo.currentTextChanged.connect(self._project_changed)
-        header.addWidget(self.project_combo)
-        ml.addLayout(header)
+        self.project_combo.setMinimumWidth(180)
+        self.project_combo.currentTextChanged.connect(self._on_project_changed)
+        btn_quick_new = QPushButton("+")
+        btn_quick_new.setFixedSize(26, 26)
+        btn_quick_new.setStyleSheet("padding: 0px; font-size: 16px; font-weight: 600;")
+        btn_quick_new.setToolTip("新建工程")
+        btn_quick_new.clicked.connect(self._open_new_project_dialog)
+        pp.addWidget(p_lbl)
+        pp.addWidget(self.project_combo)
+        pp.addWidget(btn_quick_new)
+        tb.addWidget(proj_pill)
+        tb.addStretch(1)
+
+        # Right Status Pill, Theme Toggle, Window Controls
+        self.status_pill = QPushButton("● 就绪")
+        self.status_pill.setToolTip("点击展开/收起任务日志终端")
+        self.status_pill.clicked.connect(lambda: self._set_console_expanded(not self.console_expanded))
+        tb.addWidget(self.status_pill)
+
+        self.theme_btn = QPushButton("月")
+        self.theme_btn.setFixedSize(32, 32)
+        self.theme_btn.setStyleSheet("padding: 0px; font-size: 14px;")
+        self.theme_btn.setToolTip("切换浅色/深色液态玻璃主题")
+        self.theme_btn.clicked.connect(self._toggle_theme)
+        tb.addWidget(self.theme_btn)
+
+        for sym, obj, slot in (
+            ("—", "winCtrl", self.showMinimized),
+            ("□", "winCtrl", self._toggle_maximize),
+            ("×", "winClose", self.close),
+        ):
+            b = QPushButton(sym)
+            b.setObjectName(obj)
+            b.setFixedSize(36, 30)
+            b.clicked.connect(slot)
+            tb.addWidget(b)
+
+        root_lay.addWidget(self.titlebar)
+
+        # 2. Main Body (Floating Sidebar + Right Workspace & Console Dock)
+        body = QHBoxLayout()
+        body.setContentsMargins(12, 12, 12, 12)
+        body.setSpacing(12)
+        root_lay.addLayout(body, 1)
+
+        # Floating Glass Sidebar
+        self.sidebar = QFrame()
+        self.sidebar.setObjectName("sidebar")
+        self.sidebar.setFixedWidth(196)
+        sb = QVBoxLayout(self.sidebar)
+        sb.setContentsMargins(10, 12, 10, 12)
+        sb.setSpacing(6)
+
+        self.nav_buttons: list[tuple[QPushButton, str, str]] = []
+        nav_items = [
+            ("⊞", "工作台"),
+            ("图", "镜像处理"),
+            ("⚙", "工具链与参数"),
+            ("🛡", "高级工具"),
+            ("⚡", "MCP 连接"),
+        ]
+        for idx, (icon_txt, label_txt) in enumerate(nav_items):
+            btn = QPushButton(f"{icon_txt}   {label_txt}")
+            btn.setObjectName("navBtn")
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, i=idx: self._switch_page(i))
+            sb.addWidget(btn)
+            self.nav_buttons.append((btn, icon_txt, label_txt))
+
+        sb.addStretch(1)
+
+        # Sidebar Footer (Fixed collapse alignment — zero overflow)
+        self.sidebar_footer = QFrame()
+        sf = QVBoxLayout(self.sidebar_footer)
+        sf.setContentsMargins(4, 8, 4, 0)
+        sf.setSpacing(4)
+        self.backend_row = QHBoxLayout()
+        self.backend_row.setContentsMargins(0, 0, 0, 0)
+        self.lbl_backend_title = QLabel("运行后端")
+        self.lbl_backend_title.setObjectName("muted")
+        self.sidebar_backend_badge = QLabel("Native")
+        self.sidebar_backend_badge.setObjectName("badgeGreen")
+        self.sidebar_backend_badge.setAlignment(Qt.AlignCenter)
+        self.backend_row.addWidget(self.lbl_backend_title)
+        self.backend_row.addStretch(1)
+        self.backend_row.addWidget(self.sidebar_backend_badge)
+        sf.addLayout(self.backend_row)
+
+        self.lbl_platform_note = QLabel("Windows · GUI / CLI / MCP")
+        self.lbl_platform_note.setObjectName("muted")
+        self.lbl_platform_note.setStyleSheet("font-size: 11px;")
+        sf.addWidget(self.lbl_platform_note)
+        sb.addWidget(self.sidebar_footer)
+
+        body.addWidget(self.sidebar)
+
+        # Right Column: Page Stack + Collapsible Console Drawer
+        right_col = QVBoxLayout()
+        right_col.setSpacing(10)
+        body.addLayout(right_col, 1)
+
         self.pages = QStackedWidget()
-        self.pages.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        page_scroll = QScrollArea()
-        page_scroll.setObjectName("pageScroll")
-        page_scroll.setWidgetResizable(True)
-        page_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        page_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        page_scroll.setWidget(self.pages)
-        ml.addWidget(page_scroll, 1)
-        self.status = QLabel("就绪", objectName="muted")
-        ml.addWidget(self.status)
-        shell.addWidget(main, 1)
-        self._workspace_page(); self._images_page(); self._runtime_page(); self._advanced_page(); self._mcp_page()
-        self.nav.setCurrentRow(0)
+        self.pages.addWidget(self._build_workspace_page())
+        self.pages.addWidget(self._build_images_page())
+        self.pages.addWidget(self._build_runtime_page())
+        self.pages.addWidget(self._build_advanced_page())
+        self.pages.addWidget(self._build_mcp_page())
+        right_col.addWidget(self.pages, 1)
 
-    def _card(self, title, subtitle=""):
-        box = QGroupBox(title, objectName="card")
-        lay = QVBoxLayout(box)
-        if subtitle:
-            label = QLabel(subtitle, objectName="muted")
-            lay.addWidget(label)
-        return box, lay
+        # 3. Global Collapsible Bottom Console Drawer
+        self.console_drawer = QFrame()
+        self.console_drawer.setObjectName("consoleDrawer")
+        self.console_drawer.setFixedHeight(40)
+        cd = QVBoxLayout(self.console_drawer)
+        cd.setContentsMargins(12, 6, 10, 6)
+        cd.setSpacing(6)
 
-    def _table(self, headers, select=QTableWidget.ExtendedSelection):
-        table = QTableWidget(0, len(headers))
-        table.setHorizontalHeaderLabels(headers)
-        table.setSelectionBehavior(QTableWidget.SelectRows)
-        table.setSelectionMode(select)
-        table.setAlternatingRowColors(True)
-        table.setShowGrid(False)
-        table.setWordWrap(False)
-        table.setTextElideMode(Qt.TextElideMode.ElideMiddle)
-        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        table.verticalHeader().setDefaultSectionSize(36)
-        table.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        table.verticalHeader().setVisible(False)
-        return table
+        ch = QHBoxLayout()
+        ch.setSpacing(8)
+        self.console_title = QLabel(">_  任务日志终端")
+        self.console_title.setStyleSheet("font-weight: 600; color: #f1f5f9;")
+        self.status = QLabel("就绪")
+        self.status.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        self.progress = QProgressBar()
+        self.progress.setRange(0, 0)
+        self.progress.setFixedWidth(120)
+        self.progress.setVisible(False)
 
-    def _selection_bar(self, table, label):
-        """Create a shared select-all and selection-count row."""
-        row = QHBoxLayout(); row.setSpacing(8)
-        toggle = QCheckBox("全选")
-        count = QLabel(objectName="muted")
-        toggle.toggled.connect(lambda checked, target=table: self._set_table_selection(target, checked))
-        table.itemSelectionChanged.connect(lambda target=table, box=toggle, text=count, name=label: self._update_table_selection(target, box, text, name))
-        # Row insertion/removal does not consistently emit itemSelectionChanged
-        # on every Qt platform.  Keep the counter correct while a project is
-        # refreshed, even when the current selection is empty.
-        model = table.model()
-        refresh_count = lambda *args, target=table, box=toggle, text=count, name=label: self._update_table_selection(target, box, text, name)
-        model.rowsInserted.connect(refresh_count)
-        model.rowsRemoved.connect(refresh_count)
-        model.modelReset.connect(refresh_count)
-        row.addWidget(toggle); row.addWidget(count); row.addStretch()
-        self._update_table_selection(table, toggle, count, label)
-        return row
+        self.cancel_btn = QPushButton("取消任务")
+        self.cancel_btn.setObjectName("danger")
+        self.cancel_btn.setFixedHeight(26)
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.clicked.connect(self._cancel_job)
 
-    @staticmethod
-    def _set_table_selection(table, checked):
-        table.blockSignals(True)
-        table.clearSelection()
-        if checked and table.rowCount():
-            table.selectAll()
-        table.blockSignals(False)
-        table.itemSelectionChanged.emit()
+        clear_btn = QPushButton("清空")
+        clear_btn.setFixedHeight(26)
+        clear_btn.clicked.connect(lambda: self.log.clear())
 
-    @staticmethod
-    def _update_table_selection(table, toggle, count, label):
-        # Qt can deliver a queued model signal while the parent window is
-        # being torn down.  In that short interval the Python wrapper still
-        # exists but its C++ table has already been deleted.
-        try:
-            selection_model = table.selectionModel()
-            selected = len(selection_model.selectedRows()) if selection_model else 0
-            total = table.rowCount()
-        except RuntimeError:
-            return
-        toggle.blockSignals(True)
-        toggle.setChecked(total > 0 and selected == total)
-        toggle.blockSignals(False)
-        count.setText(f"已选 {selected}/{total}")
+        self.console_toggle_btn = QPushButton("展开")
+        self.console_toggle_btn.setFixedSize(52, 26)
+        self.console_toggle_btn.setStyleSheet("padding: 0px; font-size: 12px;")
+        self.console_toggle_btn.clicked.connect(
+            lambda: self._set_console_expanded(not self.console_expanded)
+        )
 
-    def _workspace_page(self):
-        page = QWidget(); layout = QVBoxLayout(page)
-        layout.setContentsMargins(4, 4, 12, 18); layout.setSpacing(16)
-        stats = QHBoxLayout(); self.stat_labels = []
-        for title, detail in (("工程", "INPUT / WORKSPACE / OUT"), ("输入文件", "原始镜像与 ROM 文件"), ("产物", "已完成的输出文件")):
-            box, bl = self._card(title, detail); box.setMinimumWidth(170); value = QLabel("0"); value.setStyleSheet("font-size: 24pt; font-weight: 700; color:#376fd1;")
-            bl.addWidget(value); stats.addWidget(box); self.stat_labels.append(value)
-        layout.addLayout(stats)
-        splitter = QSplitter(Qt.Horizontal)
-        box, bl = self._card("工程列表", "双击工程进入镜像处理"); box.setMinimumWidth(500)
-        self.project_table = self._table(["工程", "状态", "输入", "产物"], QTableWidget.SingleSelection)
-        self.project_table.itemSelectionChanged.connect(self._select_project)
-        self.project_table.cellDoubleClicked.connect(lambda *_: self.nav.setCurrentRow(1))
-        bl.addWidget(self.project_table)
-        row = QHBoxLayout(); b = self._button("刷新", self.refresh); row.addWidget(b); row.addStretch(); row.addWidget(self._button("打开工程目录", self._open_project)); row.addWidget(self._button("删除工程", self._delete_project)); bl.addLayout(row)
-        splitter.addWidget(box)
-        box2, bl2 = self._card("新建工程", "独立目录便于保留原始输入和每次构建的工作现场")
-        self.new_name = QLineEdit(); self.new_name.setPlaceholderText("例如 DNA_MAYFLY_ORIGIN")
-        bl2.addWidget(QLabel("工程名称", objectName="muted")); bl2.addWidget(self.new_name); bl2.addWidget(self._button("创建工程", self._create_project, True)); bl2.addSpacing(12)
-        bl2.addWidget(QLabel("快速开始\n01 创建或选择工程\n02 导入镜像文件\n03 提取后编辑工作区\n04 回包并检查产物", objectName="muted")); bl2.addStretch()
-        splitter.addWidget(box2); splitter.setSizes([700, 300]); splitter.setChildrenCollapsible(False); layout.addWidget(splitter, 1)
-        self.pages.addWidget(page)
+        ch.addWidget(self.console_title)
+        ch.addWidget(self.status)
+        ch.addWidget(self.progress)
+        ch.addStretch(1)
+        ch.addWidget(self.cancel_btn)
+        ch.addWidget(clear_btn)
+        ch.addWidget(self.console_toggle_btn)
+        cd.addLayout(ch)
 
-    def _images_page(self):
-        page = QWidget(); page.setMinimumHeight(820); layout = QVBoxLayout(page)
-        layout.setContentsMargins(4, 4, 12, 18); layout.setSpacing(14)
-        box, bl = self._card("镜像与分区", "先导入输入，再选择任务；分区列表和日志各自保留可用空间")
-        top = QHBoxLayout(); top.setSpacing(8)
-        top.addWidget(self._button("导入文件", self._import_files, True)); top.addWidget(self._button("导入 ROM ZIP", self._import_archive)); top.addWidget(self._button("刷新", self.refresh_inputs)); top.addStretch(); top.addWidget(self._button("打开输出", lambda: self._open_project("OUT")))
-        bl.addLayout(top)
-        tabs = QTabWidget(); tabs.setMinimumHeight(500); bl.addWidget(tabs, 1)
-        input_tab = QWidget(); il = QVBoxLayout(input_tab); il.setContentsMargins(8, 8, 8, 8); il.setSpacing(12)
-        self.input_table = self._table(["文件（格式）", "大小"]); self.input_table.setMinimumHeight(240); il.addWidget(self.input_table, 1); il.addLayout(self._selection_bar(self.input_table, "输入文件"))
-        action_row = QHBoxLayout(); action_row.setSpacing(8); action_row.addWidget(self._button("提取所选", self._extract, True)); self.deep = QCheckBox("Payload / super 继续解包内部 IMG"); self.deep.setChecked(True); action_row.addWidget(self.deep); action_row.addStretch(); action_row.addWidget(self._button("转为 Sparse", lambda: self._convert("sparse"))); action_row.addWidget(self._button("转为 RAW", lambda: self._convert("raw"))); il.addLayout(action_row)
-        format_row = QHBoxLayout(); format_row.setSpacing(8); format_row.addWidget(QLabel("批量解包类型", objectName="muted")); self.extract_type = StyledComboBox(); self.extract_type.addItem("IMG / Sparse / Boot", "img"); self.extract_type.addItem("Payload.bin", "payload"); self.extract_type.addItem("new.dat", "dat"); self.extract_type.addItem("new.dat.br", "dat.br"); self.extract_type.addItem("WIN 分片", "win"); self.extract_type.addItem("super.img", "super"); format_row.addWidget(self.extract_type, 1); format_row.addWidget(self._button("按类型提取", self._extract_selected_type, True)); il.addLayout(format_row); tabs.addTab(input_tab, "输入文件")
-        part_tab = QWidget(); pl = QVBoxLayout(part_tab); pl.setContentsMargins(8, 8, 8, 8); pl.setSpacing(12)
-        self.partition_table = self._table(["分区", "原文件系统"]); self.partition_table.setMinimumHeight(300); pl.addWidget(self.partition_table, 1); pl.addLayout(self._selection_bar(self.partition_table, "工作区分区"))
-        row = QHBoxLayout(); row.setSpacing(8); row.addWidget(self._button("回包所选分区", self._repack, True)); row.addWidget(self._button("打开工作区", lambda: self._open_project("WORKSPACE"))); row.addStretch(); row.addWidget(QLabel("回包格式")); self.repack_target = StyledComboBox(); self.repack_target.addItems(["IMG", "DAT", "DAT.BR"]); row.addWidget(self.repack_target); self.sparse = QCheckBox("输出 Sparse"); row.addWidget(self.sparse); pl.addLayout(row); tabs.addTab(part_tab, "工作区分区")
-        super_tab = QWidget(); sl = QVBoxLayout(super_tab); sl.setContentsMargins(8, 8, 8, 8); sl.setSpacing(12)
-        self.super_table = self._table(["镜像（格式）", "来源", "大小"]); self.super_table.setMinimumHeight(260); sl.addWidget(self.super_table, 1); sl.addLayout(self._selection_bar(self.super_table, "super 镜像"))
-        row = QHBoxLayout(); row.setSpacing(8); row.addWidget(self._button("合成 super.img", self._repack_super, True)); row.addStretch(); row.addWidget(QLabel("类型")); self.super_type = StyledComboBox(); self.super_type.addItems(["A-only", "A/B", "Virtual A/B"]); row.addWidget(self.super_type); self.super_sparse = QCheckBox("Sparse 输出"); row.addWidget(self.super_sparse); sl.addLayout(row); tabs.addTab(super_tab, "合成 super")
-        bl.addStretch(0); layout.addWidget(box, 1)
-        logbox, ll = self._card("任务日志", "后台任务输出、工具链下载和校验结果"); prog = QHBoxLayout(); self.progress = QProgressBar(); self.progress.setRange(0, 0); self.progress.hide(); prog.addWidget(self.progress, 1); self.cancel_btn = self._button("取消任务", self._cancel); self.cancel_btn.setEnabled(False); prog.addWidget(self.cancel_btn); ll.addLayout(prog); self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setMaximumBlockCount(20000); self.log.setMinimumHeight(150); ll.addWidget(self.log); layout.addWidget(logbox)
-        self.pages.addWidget(page)
+        self.log = QPlainTextEdit()
+        self.log.setObjectName("consoleLog")
+        self.log.setReadOnly(True)
+        self.log.setMaximumBlockCount(20000)
+        self.log.setVisible(False)
+        cd.addWidget(self.log, 1)
 
-    def _runtime_page(self):
-        page = QWidget(); layout = QVBoxLayout(page)
-        box, bl = self._card("界面外观", "Qt 使用系统级窗口合成；浅色主题为默认")
-        row = QHBoxLayout(); row.addWidget(QLabel("主题")); self.theme = StyledComboBox(); self.theme.addItems(["浅色", "深色"]); self.theme.setCurrentText("深色" if self.ui_theme == "dark" else "浅色"); self.theme.currentTextChanged.connect(self._change_theme); row.addWidget(self.theme); row.addStretch(); bl.addLayout(row); layout.addWidget(box)
-        box, bl = self._card("运行后端", "Windows 原生无需 WSL；缺失工具可自动补齐")
-        row = QHBoxLayout(); self.backend = StyledComboBox(); self.backend.addItems(["native", "wsl"]); self.tool_dir = QLineEdit(); row.addWidget(self.backend); row.addWidget(self.tool_dir, 1); row.addWidget(self._button("浏览", self._browse_tools)); row.addWidget(self._button("保存配置", self._save_tools, True)); bl.addLayout(row); self.backend_label = QLabel(objectName="muted"); bl.addWidget(self.backend_label); bl.addWidget(self._button("自动补齐 Windows 工具", self._bootstrap_tools)); layout.addWidget(box)
-        box, bl = self._card("功能可用性", "可用状态依据工具文件检测；实际命令执行结果以任务日志为准")
-        self.capability_table = self._table(["功能", "状态", "工具"]); bl.addWidget(self.capability_table); layout.addWidget(box, 1); self.pages.addWidget(page)
-        box, bl = self._card("CLI 高级设置", "与原版命令行菜单共用 settings.json")
-        form = QGridLayout(); self.cli_settings = {}
-        setting_defs = (("REPACK_EROFS_IMG", "镜像类型", ("0 · EXT4", "1 · EROFS")),
-                        ("REPACK_SPARSE_IMG", "镜像格式", ("0 · RAW", "1 · Sparse")),
-                        ("REPACK_TO_RW", "EXT4 动态分区", ("0 · RO", "1 · RW")),
-                        ("RESIZE_IMG", "EXT4 压缩空间", ("0 · 否", "1 · 是")),
-                        ("RESIZE_EROFSIMG", "EROFS 压缩算法", ("0 · 无", "1 · LZ4HC", "2 · LZ4")),
-                        ("EROFS_LEVEL", "EROFS 压缩等级", tuple(str(i) for i in range(1, 13))),
-                        ("EROFS_OLD_KERNEL", "EROFS 旧内核兼容", ("0 · 否", "1 · 是")),
-                        ("REPACK_BR_LEVEL", "BROTLI 等级", tuple(str(i) for i in range(10))),
-                        ("UNPACK_SPLIT_DAT", "DAT 分段数", ("5", "10", "15", "20", "30")),
-                        ("SUPER_SIZE", "SUPER 总大小", ("9126805504", "6710886400", "8589934592")),
-                        ("GROUP_NAME", "SUPER 分组名", ("qti_dynamic_partitions", "google_dynamic_partitions")),
-                        ("UTC", "镜像时间戳", ("LIVE", "0")),
-                        ("BOOT_SKIP_RAMDISK", "跳过 Ramdisk", ("0 · 否", "1 · 是")))
-        values = self.controller.get_settings()
-        for index, (key, title, choices) in enumerate(setting_defs):
-            row, col = divmod(index, 2); form.addWidget(QLabel(title, objectName="muted"), row, col * 2)
-            combo = StyledComboBox(); combo.addItems(list(choices)); current = str(values.get(key, ""))
-            for choice_index, choice in enumerate(choices):
-                if choice.startswith(current + " ") or choice == current:
-                    combo.setCurrentIndex(choice_index); break
-            combo.setProperty("settingKey", key); self.cli_settings[key] = combo; form.addWidget(combo, row, col * 2 + 1)
-        bl.addLayout(form); bl.addWidget(self._button("保存 CLI 设置", self._save_cli_settings, True)); layout.addWidget(box)
+        right_col.addWidget(self.console_drawer)
 
-    def _advanced_page(self):
-        page = QWidget(); layout = QVBoxLayout(page)
-        avb, al = self._card("AVB / VBMeta", "解析、验证、去除或添加镜像 AVB footer；命令在后台线程执行")
-        row = QHBoxLayout(); self.avb_path = QLineEdit(); self.avb_path.setPlaceholderText("选择 .img 镜像")
-        row.addWidget(self.avb_path, 1); row.addWidget(self._button("浏览", self._browse_avb)); al.addLayout(row)
-        row = QHBoxLayout(); row.addWidget(self._button("解析信息", self._avb_info)); row.addWidget(self._button("验证签名", self._avb_verify)); row.addWidget(self._button("去除签名", self._avb_erase)); row.addStretch(); al.addLayout(row)
-        row2 = QHBoxLayout(); self.avb_kind = StyledComboBox(); self.avb_kind.addItems(["Hash footer", "Hashtree footer"])
-        row2.addWidget(QLabel("footer 类型")); row2.addWidget(self.avb_kind); row2.addStretch(); row2.addWidget(self._button("添加 footer", self._avb_add, True)); al.addLayout(row2)
-        key_row = QHBoxLayout(); self.avb_key_mode = StyledComboBox()
-        self.avb_key_mode.addItem("无密钥（不签名）", None)
-        self.avb_key_mode.addItem("内置 RSA2048 测试密钥", "builtin:rsa2048")
-        self.avb_key_mode.addItem("内置 RSA4096 测试密钥", "builtin:rsa4096")
-        self.avb_key_mode.addItem("自定义密钥", "custom")
-        self.avb_key_mode.setCurrentIndex(2)
-        self.avb_key = QLineEdit(); self.avb_key.setPlaceholderText("选择 PEM 格式 RSA 私钥")
-        self.avb_key_browse = self._button("选择密钥", self._browse_avb_key)
-        key_row.addWidget(QLabel("签名密钥")); key_row.addWidget(self.avb_key_mode); key_row.addWidget(self.avb_key, 1); key_row.addWidget(self.avb_key_browse); al.addLayout(key_row)
-        self.avb_key_hint = QLabel(objectName="muted"); self.avb_key_hint.setWordWrap(True); al.addWidget(self.avb_key_hint)
-        self.avb_key_mode.currentIndexChanged.connect(self._avb_key_changed)
-        self._avb_key_changed()
-        self.avb_output = QPlainTextEdit(); self.avb_output.setReadOnly(True); self.avb_output.setMaximumBlockCount(3000); self.avb_output.setMinimumHeight(100); al.addWidget(self.avb_output); layout.addWidget(avb)
-        ota, ol = self._card("OTA 工作区", "管理 OTA_WORK/sign-key、stock-zip 和 input-img；与原版 payload OTA 菜单共用目录")
-        row = QHBoxLayout(); self.ota_zip = StyledComboBox(); self.ota_zip.setMinimumWidth(180); self.ota_zip.currentTextChanged.connect(self._ota_select)
-        row.addWidget(QLabel("目标 OTA")); row.addWidget(self.ota_zip, 1); row.addWidget(self._button("刷新状态", self._refresh_ota)); row.addWidget(self._button("打开 OTA_WORK", lambda: self._open_project("OTA_WORK"))); ol.addLayout(row)
-        row = QHBoxLayout(); row.addWidget(self._button("导入 OTA ZIP", self._ota_import_zip)); row.addWidget(self._button("导入替换镜像", self._ota_import_images)); row.addStretch(); ol.addLayout(row)
-        row = QHBoxLayout(); self.ota_key_status = QLabel(objectName="muted"); row.addWidget(self.ota_key_status, 1); self.ota_disable_avb = QCheckBox("禁用 AVB 修补"); row.addWidget(self.ota_disable_avb); row.addWidget(self._button("生成密钥", self._ota_generate)); row.addWidget(self._button("修补 OTA", self._ota_patch, True)); row.addWidget(self._button("验证 OTA", self._ota_verify, True)); ol.addLayout(row)
-        row = QHBoxLayout(); row.addWidget(QLabel("super 动态分区", objectName="muted")); self.ota_super = QLineEdit(); self.ota_super.setPlaceholderText("可选：新增分区名，逗号分隔，如 vendor_dlkm"); row.addWidget(self.ota_super, 1); ol.addLayout(row)
-        self.ota_files = QPlainTextEdit(); self.ota_files.setReadOnly(True); self.ota_files.setMinimumHeight(110); ol.addWidget(self.ota_files); layout.addWidget(ota, 1)
-        plugins, pl = self._card("插件 / 子模块", "对应原版 CLI 的 sub 入口；插件只安装包含 run.sh 的 ZIP")
-        self.plugin_list = QListWidget(); self.plugin_list.setMinimumHeight(120); pl.addWidget(self.plugin_list)
-        row = QHBoxLayout(); row.addWidget(self._button("刷新插件", self._refresh_plugins)); row.addWidget(self._button("安装插件 ZIP", self._install_plugin)); row.addWidget(self._button("删除选中插件", self._remove_plugin)); row.addStretch(); pl.addLayout(row); layout.addWidget(plugins)
-        self.pages.addWidget(page)
-        self._refresh_plugins()
+    # ---------------- Helper Widgets ----------------
+    def _make_table(self, headers: list[str], multi: bool = True) -> QTableWidget:
+        t = QTableWidget(0, len(headers))
+        t.setHorizontalHeaderLabels(headers)
+        t.setSelectionBehavior(QAbstractItemView.SelectRows)
+        t.setSelectionMode(
+            QAbstractItemView.ExtendedSelection if multi else QAbstractItemView.SingleSelection
+        )
+        t.setEditTriggers(QAbstractItemView.NoEditTriggers)
+        t.setAlternatingRowColors(True)
+        t.setShowGrid(False)
+        t.verticalHeader().setVisible(False)
+        t.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
+        return t
 
-    def _browse_avb(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择 AVB 镜像", filter="镜像 (*.img *.bin);;所有文件 (*.*)")
-        if path: self.avb_path.setText(path)
+    def _make_segmented_bar(self, labels: list[str], callback) -> tuple[QFrame, list[QPushButton]]:
+        bar = QFrame()
+        bar.setObjectName("segBar")
+        lay = QHBoxLayout(bar)
+        lay.setContentsMargins(4, 4, 4, 4)
+        lay.setSpacing(4)
+        btns: list[QPushButton] = []
+        for idx, text in enumerate(labels):
+            b = QPushButton(text)
+            b.setObjectName("segBtn")
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, i=idx: callback(i))
+            lay.addWidget(b)
+            btns.append(b)
+        return bar, btns
 
-    def _browse_avb_key(self):
-        path, _ = QFileDialog.getOpenFileName(self, "选择 AVB 密钥", filter="RSA 私钥 (*.pem *.key);;所有文件 (*.*)")
-        if path:
-            self.avb_key_mode.setCurrentIndex(3)
-            self.avb_key.setText(path)
+    def _set_seg_active(self, btns: list[QPushButton], active_idx: int) -> None:
+        for i, b in enumerate(btns):
+            b.setProperty("active", i == active_idx)
+            b.style().unpolish(b)
+            b.style().polish(b)
 
-    def _avb_key_changed(self, index=None):
-        selected = self.avb_key_mode.currentData()
-        custom = selected == "custom"
-        self.avb_key.setEnabled(custom)
-        self.avb_key_browse.setEnabled(custom)
-        if custom:
-            self.avb_key_hint.setText("使用自定义 RSA 私钥；签名算法根据密钥位数自动选择。")
-        elif selected:
-            self.avb_key_hint.setText("内置密钥为公开测试密钥；刷写时需与设备信任的公钥匹配。")
-        else:
-            self.avb_key_hint.setText("添加未签名的 AVB footer，签名算法为 NONE。")
+    # ---------------- Page 1: Workspace ----------------
+    def _build_workspace_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(12)
 
-    def _avb_call(self, fn, message):
-        path = self.avb_path.text().strip()
-        if not path: QMessageBox.information(self, "选择镜像", "请先选择镜像文件。"); return
-        self._thread_call(lambda: fn(path), message)
+        top = QHBoxLayout()
+        title_box = QVBoxLayout()
+        t = QLabel("ROM 工程工作台")
+        t.setObjectName("pageTitle")
+        s = QLabel("管理工程目录（INPUT / WORKSPACE / OUT），双击工程可直接进入镜像处理")
+        s.setObjectName("muted")
+        title_box.addWidget(t)
+        title_box.addWidget(s)
+        top.addLayout(title_box, 1)
 
-    def _avb_info(self): self._avb_call(self.controller.avb_info, "正在读取 AVB 信息…")
-    def _avb_verify(self): self._avb_call(self.controller.avb_verify, "正在验证 AVB 签名…")
-    def _avb_erase(self): self._avb_call(self.controller.avb_erase_footer, "正在去除 AVB footer…")
-    def _avb_add(self):
-        path = self.avb_path.text().strip()
-        if not path: QMessageBox.information(self, "选择镜像", "请先选择镜像文件。"); return
-        key = self.avb_key_mode.currentData()
-        if key == "custom":
-            key = self.avb_key.text().strip()
-            if not key:
-                QMessageBox.information(self, "选择密钥", "请先选择自定义 RSA 私钥文件。")
-                return
-        kind = "hash" if self.avb_kind.currentIndex() == 0 else "hashtree"
-        self._thread_call(lambda: self.controller.avb_add_footer(path, kind=kind, key=key), "正在添加 AVB footer…")
+        self.proj_search = QLineEdit()
+        self.proj_search.setPlaceholderText("搜索工程...")
+        self.proj_search.setFixedWidth(200)
+        self.proj_search.textChanged.connect(self._filter_projects)
+        btn_new = QPushButton("+ 新建工程")
+        btn_new.setObjectName("primary")
+        btn_new.clicked.connect(self._open_new_project_dialog)
+        top.addWidget(self.proj_search)
+        top.addWidget(btn_new)
+        lay.addLayout(top)
 
-    def _refresh_ota(self):
-        project = self.project_combo.currentText()
-        if not project:
-            # AVB tools on the same page also work with standalone images.
-            # A passive page refresh must not block them with a project dialog.
-            self.ota_zip.blockSignals(True); self.ota_zip.clear(); self.ota_zip.blockSignals(False)
-            self.ota_key_status.setText("选择工程后管理 OTA 工作区")
-            self.ota_files.clear()
-            return
-        try:
-            status = self.controller.ota_status(project); self.ota_zip.blockSignals(True); self.ota_zip.clear(); self.ota_zip.addItems(status["stock_zips"]); self.ota_zip.setCurrentText(status["selected"]); self.ota_zip.blockSignals(False)
-            keys = [name for name, present in status["keys"].items() if present]; self.ota_key_status.setText(f"密钥：{len(keys)}/{len(status['keys'])} · 输入镜像：{len(status['input_images'])} · 已签名：{len(status['signed_zips'])}")
-            self.ota_files.setPlainText("stock-zip:\n  " + "\n  ".join(status["stock_zips"]) + "\n\ninput-img:\n  " + "\n  ".join(status["input_images"]) + "\n\n已输出:\n  " + "\n  ".join(status["signed_zips"]))
-        except Exception as error: self.ota_key_status.setText(str(error))
+        # Stats Row
+        stats = QHBoxLayout()
+        stats.setSpacing(12)
+        self.stat_projects = self._stat_card("工程总数", "0")
+        self.stat_inputs = self._stat_card("输入文件总数", "0")
+        self.stat_outputs = self._stat_card("已生成产物", "0")
+        for card in (self.stat_projects, self.stat_inputs, self.stat_outputs):
+            stats.addWidget(card, 1)
+        lay.addLayout(stats)
 
-    def _ota_select(self, name):
-        project = self._require_project()
-        if project and name: self._thread_call(lambda: self.controller.ota_select_zip(project, name), "正在选择 OTA 包…")
+        # Project List Panel
+        panel = QFrame()
+        panel.setObjectName("glassPanel")
+        pl = QVBoxLayout(panel)
+        pl.setContentsMargins(14, 14, 14, 14)
+        pl.setSpacing(10)
 
-    def _ota_import_zip(self):
-        project = self._require_project()
-        if not project: return
-        try:
-            path, _ = QFileDialog.getOpenFileName(self, "导入 OTA ZIP", filter="OTA ZIP (*.zip)")
-            if not path: return
-            layout = self.controller._layout(project)
-            target = layout.ota_stockzip_dir / Path(path).name; target.parent.mkdir(parents=True, exist_ok=True)
-            import shutil
-            shutil.copy2(path, target)
-            self.controller.ota_select_zip(project, target.name); self._refresh_ota()
-        except Exception as error: QMessageBox.critical(self, "导入 OTA 失败", str(error))
+        self.project_table = self._make_table(["工程名称", "状态", "输入文件", "输出产物"], multi=False)
+        self.project_table.itemDoubleClicked.connect(self._open_selected_project)
+        pl.addWidget(self.project_table, 1)
 
-    def _ota_import_images(self):
-        project = self._require_project()
-        if not project: return
-        try:
-            paths, _ = QFileDialog.getOpenFileNames(self, "导入 OTA 替换镜像", filter="镜像 (*.img);;所有文件 (*.*)")
-            if not paths: return
-            layout = self.controller._layout(project); layout.ota_inputimg_dir.mkdir(parents=True, exist_ok=True)
-            import shutil
-            for path in paths: shutil.copy2(path, layout.ota_inputimg_dir / Path(path).name)
-            self._refresh_ota()
-        except Exception as error: QMessageBox.critical(self, "导入镜像失败", str(error))
+        actions = QHBoxLayout()
+        b_enter = QPushButton("进入处理")
+        b_enter.setObjectName("primary")
+        b_enter.clicked.connect(self._open_selected_project)
+        b_ref = QPushButton("刷新")
+        b_ref.clicked.connect(self.refresh_projects)
+        b_open = QPushButton("打开工程目录")
+        b_open.clicked.connect(self._open_project_dir)
+        b_del = QPushButton("删除工程")
+        b_del.setObjectName("danger")
+        b_del.clicked.connect(self._delete_project)
+        actions.addWidget(b_enter)
+        actions.addWidget(b_ref)
+        actions.addWidget(b_open)
+        actions.addStretch(1)
+        actions.addWidget(b_del)
+        pl.addLayout(actions)
+        lay.addWidget(panel, 1)
 
-    def _ota_generate(self):
-        project = self._require_project()
-        if not project: return
-        self._thread_call(lambda: self.controller.ota_generate_keys(project), "正在生成 OTA 密钥…")
+        tip = QLabel("提示：请勿删除「工程目录/configs」文件夹（打包所需分区上下文均在此处）；若第三方工具不兼容中文路径，建议使用英文与数字命名工程。")
+        tip.setObjectName("muted")
+        tip.setWordWrap(True)
+        lay.addWidget(tip)
+        return page
 
-    def _ota_verify(self):
-        project = self._require_project()
-        if project: self._thread_call(lambda: self.controller.ota_verify(project), "正在验证 OTA 签名…")
+    def _stat_card(self, label: str, value: str) -> QFrame:
+        f = QFrame()
+        f.setObjectName("glassPanel")
+        fl = QVBoxLayout(f)
+        fl.setContentsMargins(16, 12, 16, 12)
+        fl.setSpacing(2)
+        l1 = QLabel(label)
+        l1.setObjectName("muted")
+        l2 = QLabel(value)
+        l2.setObjectName("statValue")
+        fl.addWidget(l1)
+        fl.addWidget(l2)
+        f._val_label = l2  # type: ignore[attr-defined]
+        return f
 
-    def _ota_patch(self):
-        project = self._require_project()
-        if project:
-            names = [name.strip() for name in self.ota_super.text().replace("，", ",").split(",") if name.strip()]
-            self._thread_call(lambda: self.controller.ota_patch(
-                project, disable_avb=self.ota_disable_avb.isChecked(),
-                super_partitions=names), "正在修补 OTA…")
+    # ---------------- Page 2: Image Pipeline (3-Step Segmented Flow) ----------------
+    def _build_images_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
 
-    def _refresh_plugins(self):
-        if not hasattr(self, "plugin_list"):
-            return
-        self.plugin_list.clear()
-        try:
-            for item in self.controller.list_plugins():
-                self.plugin_list.addItem(item["name"])
-        except Exception as error:
-            self.status.setText(str(error))
+        top = QHBoxLayout()
+        seg_bar, self.img_seg_btns = self._make_segmented_bar(
+            ["1  输入文件 (INPUT)", "2  工作区分区 (WORKSPACE)", "3  合成 Super (OUT)"],
+            self._switch_img_tab,
+        )
+        top.addWidget(seg_bar)
+        top.addStretch(1)
 
-    def _install_plugin(self):
-        path, _ = QFileDialog.getOpenFileName(self, "安装插件 ZIP", filter="插件 ZIP (*.zip)")
-        if path:
-            self._thread_call(lambda: self.controller.install_plugin(path), "正在安装插件…")
+        b_imp = QPushButton("导入文件")
+        b_imp.setObjectName("primary")
+        b_imp.clicked.connect(self._import_files)
+        b_rom = QPushButton("导入 ROM ZIP")
+        b_rom.clicked.connect(self._import_rom_zip)
+        b_ref = QPushButton("刷新")
+        b_ref.clicked.connect(self.refresh_inputs)
+        b_out = QPushButton("打开输出")
+        b_out.clicked.connect(self._open_out_dir)
+        for b in (b_imp, b_rom, b_ref, b_out):
+            top.addWidget(b)
+        lay.addLayout(top)
 
-    def _remove_plugin(self):
-        item = self.plugin_list.currentItem()
-        if not item:
-            QMessageBox.information(self, "选择插件", "请先选择要删除的插件。")
-            return
-        name = item.text()
-        answer = QMessageBox.question(self, "删除插件", f"确定删除插件 {name} 吗？", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
-        if answer == QMessageBox.StandardButton.Yes:
-            self._thread_call(lambda: self.controller.remove_plugin(name), "正在删除插件…")
+        self.img_stack = QStackedWidget()
+        lay.addWidget(self.img_stack, 1)
 
-    def _save_cli_settings(self):
-        updates = {}
-        for key, combo in self.cli_settings.items():
-            value = combo.currentText().split(" ", 1)[0]
-            updates[key] = value
-        try:
-            self.controller.update_settings(updates)
-            self.status.setText("CLI 设置已保存")
-        except Exception as error:
-            QMessageBox.critical(self, "保存设置失败", str(error))
+        # Sub-view 0: Input Files
+        v_in = QFrame()
+        v_in.setObjectName("glassPanel")
+        vil = QVBoxLayout(v_in)
+        vil.setContentsMargins(14, 12, 14, 12)
+        vil.setSpacing(10)
 
-    def _mcp_page(self):
-        page = QWidget(); layout = QVBoxLayout(page); box, bl = self._card("连接你的 AI 客户端", "复制配置到支持 MCP stdio 的客户端")
-        command = [sys.executable, "--mcp", "--root", str(self.controller.root)] if getattr(sys, "frozen", False) else [sys.executable, str(ROOT / "Scripts" / "main.py"), "--mcp", "--root", str(self.controller.root)]
-        self.mcp_config = json.dumps({"mcpServers": {"art": {"command": command[0], "args": command[1:]}}}, ensure_ascii=False, indent=2)
-        edit = QPlainTextEdit(self.mcp_config); edit.setReadOnly(True); bl.addWidget(edit); bl.addWidget(self._button("复制连接配置", lambda: self._copy_config(edit), True)); bl.addWidget(QLabel("可调用工具\n工程创建 / 列表 · 输入识别 / 导入\n镜像提取 · 分区回包 · RAW / Sparse 转换\n工具链诊断 · 工作区分区列表", objectName="muted")); layout.addWidget(box, 1); self.pages.addWidget(page)
+        in_bar = QHBoxLayout()
+        self.btn_sel_all_in = QPushButton("全选")
+        self.btn_sel_all_in.clicked.connect(lambda: self.input_table.selectAll())
+        self.lbl_in_count = QLabel("已选 0 项")
+        self.lbl_in_count.setObjectName("muted")
+        self.batch_type = StyledComboBox()
+        self.batch_type.addItems(
+            ["IMG / Sparse / Boot", "Payload.bin", "new.dat", "new.dat.br", "WIN 分片", "super.img"]
+        )
+        b_batch = QPushButton("按类型提取")
+        b_batch.clicked.connect(self._extract_by_type)
+        in_bar.addWidget(self.btn_sel_all_in)
+        in_bar.addWidget(self.lbl_in_count)
+        in_bar.addStretch(1)
+        in_bar.addWidget(QLabel("批量:"))
+        in_bar.addWidget(self.batch_type)
+        in_bar.addWidget(b_batch)
+        vil.addLayout(in_bar)
 
-    def _button(self, text, slot, primary=False):
-        b = QPushButton(text); b.setObjectName("primary" if primary else "secondary"); b.clicked.connect(slot)
-        self._action_buttons.append(b)
-        return b
-
-    def _show_page(self, index):
-        if index < 0: return
-        self.current_page = index; self.pages.setCurrentIndex(index)
-        titles = [("工作台", "管理 ROM 工程，保留每次构建的输入、工作区和产物"), ("镜像处理", "按原文件系统解包与回包，任务日志实时可见"), ("工具链", "检测依赖并配置 Windows 原生工具或 WSL"), ("高级工具", "AVB/VBMeta 与 OTA 工作区管理"), ("MCP 连接", "让支持 MCP 的客户端调用同一套工程与镜像操作")]
-        self.page_title.setText(titles[index][0]); self.page_subtitle.setText(titles[index][1])
-        if index == 1: self.refresh_inputs()
-        if index == 3: self._refresh_ota()
-
-    def _project_changed(self, _):
-        self.refresh_inputs()
-
-    def refresh(self):
-        previous_project = self.project_combo.currentText()
-        try: self.projects = self.controller.list_projects()
-        except Exception as e: self.status.setText(str(e)); return
-        self.project_table.setRowCount(0)
-        for item in self.projects:
-            row = self.project_table.rowCount(); self.project_table.insertRow(row)
-            for col, value in enumerate((item["name"], STATE_NAMES.get(item["state"], item["state"]), item["input_count"], item["output_count"])): self.project_table.setItem(row, col, QTableWidgetItem(str(value)))
-        names = [p["name"] for p in self.projects if p["state"] == "new"]
-        self.project_combo.blockSignals(True); self.project_combo.clear(); self.project_combo.addItems(names); self.project_combo.blockSignals(False)
-        if names:
-            self.project_combo.setCurrentText(previous_project if previous_project in names else names[0])
-        for label, value in zip(self.stat_labels, (len(self.projects), sum(p["input_count"] for p in self.projects), sum(p["output_count"] for p in self.projects))): label.setText(str(value))
-        self.refresh_inputs(); self.refresh_runtime()
-
-    def refresh_inputs(self):
-        for table in (self.input_table, self.partition_table, self.super_table): table.setRowCount(0)
-        self.inputs = {}; self.partitions = {}
-        project = self.project_combo.currentText()
-        if not project: return
-        try:
-            for i, item in enumerate(self.controller.list_inputs(project)):
-                self.inputs[str(i)] = item; row = self.input_table.rowCount(); self.input_table.insertRow(row)
-                label = image_label(item["name"], item["format"]) if item["name"].lower().endswith(".img") else item["name"]
-                name = QTableWidgetItem(label)
-                name.setData(Qt.UserRole, item["name"])
-                self.input_table.setItem(row, 0, name)
-                self.input_table.setItem(row, 1, QTableWidgetItem(size_text(item["size"])))
-                if item["name"].lower().endswith(".img"): self._add_super(item["name"], "INPUT", item["size"], item["format"])
-            for item in self.controller.list_partitions(project):
-                self.partitions[item["name"]] = item; row = self.partition_table.rowCount(); self.partition_table.insertRow(row); self.partition_table.setItem(row, 0, QTableWidgetItem(item["name"])); self.partition_table.setItem(row, 1, QTableWidgetItem(FORMAT_NAMES.get(item["format"], item["format"])))
-            for item in self.controller.list_outputs(project):
-                if item["name"].lower().endswith(".img"): self._add_super(item["name"], "OUT", item["size"], self._image_format(item["path"]))
-        except Exception as e: self.status.setText(str(e))
-
-    @staticmethod
-    def _image_format(path):
-        try:
-            from Scripts.Primary.ImageTools import get_file_type
-            return get_file_type(Path(path))
-        except Exception:
-            return "unknown"
-
-    def _add_super(self, name, source, size, fmt="unknown"):
-        row = self.super_table.rowCount(); self.super_table.insertRow(row)
-        cell = QTableWidgetItem(image_label(name, fmt))
-        cell.setData(Qt.UserRole, name)
-        self.super_table.setItem(row, 0, cell)
-        for col, value in enumerate((source, size_text(size)), start=1): self.super_table.setItem(row, col, QTableWidgetItem(str(value)))
-
-    def refresh_runtime(self):
-        try: status = self.controller.toolchain_status()
-        except Exception as e: self.backend_label.setText(str(e)); return
-        self.backend.setCurrentText("wsl" if status["mode"] == "wsl" else "native")
-        config = self.controller.root / "art-res" / "host-tools.local.json"
-        try:
-            loaded = json.loads(config.read_text(encoding="utf-8")) if config.is_file() else {}
-            local = loaded if isinstance(loaded, dict) else {}
-        except (OSError, ValueError, TypeError):
-            local = {}
-        self.tool_dir.setText(os.environ.get("ART_WINDOWS_TOOLS") or local.get("windows_tools", "")); self.backend_label.setText(f"{status['label']}  ·  {len(status['tools']) - len(status['missing'])}/{len(status['tools'])} 个外部工具已找到")
-        self.capability_table.setRowCount(0)
-        for name, ready in status["capabilities"].items():
-            row = self.capability_table.rowCount(); self.capability_table.insertRow(row); values = (name, "可用" if ready else "缺少工具", " / ".join(CAPABILITIES[name]) or "内置 Python 实现")
-            for col, value in enumerate(values): self.capability_table.setItem(row, col, QTableWidgetItem(value))
-
-    def _require_project(self):
-        project = self.project_combo.currentText()
-        if not project: QMessageBox.information(self, "选择工程", "请先创建或选择工程。"); return None
-        return project
-
-    def _create_project(self):
-        try: self.controller.create_project(self.new_name.text()); self.new_name.clear(); self.refresh()
-        except Exception as e: QMessageBox.critical(self, "创建工程失败", str(e))
-
-    def _delete_project(self):
-        project = self._require_project()
-        if not project: return
-        answer = QMessageBox.question(self, "删除工程", f"确定删除工程 {project} 及其输入、工作区和产物吗？", QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No, QMessageBox.StandardButton.No)
-        if answer != QMessageBox.StandardButton.Yes:
-            return
-        try:
-            self.controller.delete_project(project)
-            self.status.setText(f"已删除工程：{project}")
-            self.refresh()
-        except Exception as error:
-            QMessageBox.critical(self, "删除工程失败", str(error))
-
-    def _select_project(self):
-        row = self.project_table.currentRow()
-        if row >= 0: self.project_combo.setCurrentText(self.project_table.item(row, 0).text())
-
-    def _import_files(self):
-        project = self._require_project(); paths, _ = QFileDialog.getOpenFileNames(self, "导入镜像及 transfer.list")
-        if project and paths: self._thread_call(lambda: self.controller.import_inputs(project, paths), "正在导入文件…")
-
-    def _import_archive(self):
-        project = self._require_project(); path, _ = QFileDialog.getOpenFileName(self, "选择 ROM ZIP", filter="ROM ZIP (*.zip);;所有文件 (*.*)")
-        if project and path: self._thread_call(lambda: self.controller.import_rom_archive(project, path), "正在导入 ROM ZIP…")
-
-    def _selected_inputs(self):
-        return [self.inputs[str(i.row())]["path"] for i in self.input_table.selectionModel().selectedRows() if str(i.row()) in self.inputs]
-
-    def _extract(self):
-        project = self._require_project(); rows = self.input_table.selectionModel().selectedRows(); paths = self._selected_inputs()
-        if not project: return
-        if not paths:
-            QMessageBox.information(self, "选择输入", "请先在输入文件列表中选择要提取的文件。")
-            return
-        # Match the CLI's selective selectors when the chosen input is a
-        # payload or super container.  Mixed selections stay batch based.
-        if len(rows) == 1:
-            item = self.inputs.get(str(rows[0].row()))
-            if item and item.get("format") in {"payload", "super"}:
-                self._extract_format(item["format"])
-                return
-        self._start("extract", project=project, sources=paths, deep=self.deep.isChecked())
-
-    def _extract_selected_type(self):
-        """Run the selected batch extractor from the compact task selector."""
-        self._extract_format(self.extract_type.currentData())
-
-    def _extract_format(self, requested):
-        project = self._require_project(); maps = {"img": {"ext", "erofs", "sparse", "boot", "vendor_boot"}, "payload": {"payload"}, "dat": {"dat"}, "dat.br": {"dat.br"}, "win": {"win"}, "super": {"super"}}
-        selected = [self.inputs[str(i.row())] for i in self.input_table.selectionModel().selectedRows() if str(i.row()) in self.inputs]; matches = [x for x in selected if x["format"] in maps[requested]] or [x for x in self.inputs.values() if x["format"] in maps[requested]]
-        if not project or not matches:
-            if project:
-                QMessageBox.information(self, "没有匹配输入", f"INPUT 中没有可用的 {FORMAT_NAMES.get(requested, requested)} 文件。")
-            return
-        # The CLI lets users extract only selected logical partitions from a
-        # payload/super container.  Ask for that selection here; other input
-        # formats keep the normal batch behavior.
-        if requested in {"payload", "super"} and len(matches) == 1:
-            source = matches[0]["path"]
-            try:
-                if requested == "payload":
-                    entries = self.controller.payload_partitions(project, source)
-                    names = self._choose_partitions("选择 Payload 分区", entries,
-                                                    lambda item: f"{item['name']}  ·  {size_text(item.get('size', 0))}")
-                    if not names:
-                        if names == []:
-                            QMessageBox.information(self, "选择分区", "请至少选择一个 Payload 分区。")
-                        return
-                    self._start("extract", project=project, sources=[source], deep=self.deep.isChecked(), payload_partitions=names)
-                else:
-                    entries = self.controller.super_partitions(project, source)
-                    names = self._choose_partitions("选择 super 逻辑分区", entries, str)
-                    if not names:
-                        if names == []:
-                            QMessageBox.information(self, "选择分区", "请至少选择一个 super 逻辑分区。")
-                        return
-                    self._start("extract", project=project, sources=[source], deep=self.deep.isChecked(), super_partitions=names)
-            except Exception as error:
-                QMessageBox.critical(self, "读取分区失败", str(error))
-            return
-        self._start("extract", project=project, sources=[x["path"] for x in matches], deep=self.deep.isChecked())
-
-    def _choose_partitions(self, title, entries, label):
-        """Return checked partition names, or None when the dialog is cancelled."""
-        dialog = StyledDialog(self, title, (460, 500))
-        layout = dialog.body
-        hint = QHBoxLayout(); hint.setSpacing(8)
-        hint.addWidget(QLabel("请选择要提取的分区", objectName="muted"))
-        toggle = QCheckBox("全选")
-        count = QLabel(objectName="muted")
-        hint.addStretch(); hint.addWidget(toggle); hint.addWidget(count)
-        layout.addLayout(hint)
-        listing = QListWidget()
-        listing.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
-        for entry in entries:
-            name = entry.get("name") if isinstance(entry, dict) else str(entry)
-            item = QListWidgetItem(label(entry) if isinstance(entry, dict) else str(entry), listing)
-            item.setData(Qt.UserRole, name)
-            item.setFlags(item.flags() | Qt.ItemIsUserCheckable)
-            item.setCheckState(Qt.Checked)
-        layout.addWidget(listing, 1)
-
-        def update_partition_count():
-            total = listing.count()
-            selected = sum(
-                listing.item(index).checkState() == Qt.CheckState.Checked
-                for index in range(total)
+        self.input_table = self._make_table(["文件（格式）", "大小"])
+        self.input_table.itemSelectionChanged.connect(
+            lambda: self.lbl_in_count.setText(
+                f"已选 {len(self.input_table.selectionModel().selectedRows())} 项"
             )
-            toggle.blockSignals(True)
-            toggle.setChecked(total > 0 and selected == total)
-            toggle.blockSignals(False)
-            count.setText(f"已选 {selected}/{total}")
+        )
+        vil.addWidget(self.input_table, 1)
 
-        def set_partition_selection(checked):
-            listing.blockSignals(True)
-            for index in range(listing.count()):
-                listing.item(index).setCheckState(
-                    Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
-                )
-            listing.blockSignals(False)
-            update_partition_count()
+        in_foot = QHBoxLayout()
+        self.deep = QCheckBox("Payload / super 继续解包内部 IMG")
+        self.deep.setChecked(True)
+        b_sp = QPushButton("转为 Sparse")
+        b_sp.clicked.connect(lambda: self._convert("sparse"))
+        b_rw = QPushButton("转为 RAW")
+        b_rw.clicked.connect(lambda: self._convert("raw"))
+        b_ext = QPushButton("提取所选")
+        b_ext.setObjectName("primary")
+        b_ext.clicked.connect(self._extract)
+        in_foot.addWidget(self.deep)
+        in_foot.addStretch(1)
+        in_foot.addWidget(b_sp)
+        in_foot.addWidget(b_rw)
+        in_foot.addWidget(b_ext)
+        vil.addLayout(in_foot)
+        self.img_stack.addWidget(v_in)
 
-        toggle.toggled.connect(set_partition_selection)
-        listing.itemChanged.connect(lambda *_: update_partition_count())
-        update_partition_count()
-        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
-        buttons.button(QDialogButtonBox.StandardButton.Ok).setText("提取")
-        buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消")
-        buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject)
-        layout.addWidget(buttons)
-        if dialog.exec() != QDialog.Accepted:
+        # Sub-view 1: Workspace Partitions
+        v_ws = QFrame()
+        v_ws.setObjectName("glassPanel")
+        vwl = QVBoxLayout(v_ws)
+        vwl.setContentsMargins(14, 12, 14, 12)
+        vwl.setSpacing(10)
+
+        ws_bar = QHBoxLayout()
+        b_all_p = QPushButton("全选")
+        b_all_p.clicked.connect(lambda: self.partition_table.selectAll())
+        self.lbl_part_count = QLabel("已选 0 项")
+        self.lbl_part_count.setObjectName("muted")
+        b_open_ws = QPushButton("打开工作区目录")
+        b_open_ws.clicked.connect(self._open_workspace_dir)
+        ws_bar.addWidget(b_all_p)
+        ws_bar.addWidget(self.lbl_part_count)
+        ws_bar.addStretch(1)
+        ws_bar.addWidget(b_open_ws)
+        vwl.addLayout(ws_bar)
+
+        self.partition_table = self._make_table(["分区", "原文件系统"])
+        self.partition_table.itemSelectionChanged.connect(
+            lambda: self.lbl_part_count.setText(
+                f"已选 {len(self.partition_table.selectionModel().selectedRows())} 项"
+            )
+        )
+        vwl.addWidget(self.partition_table, 1)
+
+        ws_foot = QHBoxLayout()
+        self.repack_target = StyledComboBox()
+        self.repack_target.addItems(["IMG", "DAT", "DAT.BR"])
+        self.repack_sparse = QCheckBox("默认输出 Sparse")
+        b_rep = QPushButton("配置参数并回包所选分区")
+        b_rep.setObjectName("primary")
+        b_rep.clicked.connect(self._repack)
+        ws_foot.addWidget(QLabel("默认格式:"))
+        ws_foot.addWidget(self.repack_target)
+        ws_foot.addWidget(self.repack_sparse)
+        ws_foot.addStretch(1)
+        ws_foot.addWidget(b_rep)
+        vwl.addLayout(ws_foot)
+        self.img_stack.addWidget(v_ws)
+
+        # Sub-view 2: Synthesize Super
+        v_sup = QFrame()
+        v_sup.setObjectName("glassPanel")
+        vsl = QVBoxLayout(v_sup)
+        vsl.setContentsMargins(14, 12, 14, 12)
+        vsl.setSpacing(10)
+
+        sup_bar = QHBoxLayout()
+        b_all_s = QPushButton("全选")
+        b_all_s.clicked.connect(lambda: self.super_table.selectAll())
+        self.lbl_sup_count = QLabel("已选 0 项")
+        self.lbl_sup_count.setObjectName("muted")
+        sup_bar.addWidget(b_all_s)
+        sup_bar.addWidget(self.lbl_sup_count)
+        sup_bar.addStretch(1)
+        vsl.addLayout(sup_bar)
+
+        self.super_table = self._make_table(["镜像（格式）", "来源", "大小"])
+        self.super_table.itemSelectionChanged.connect(
+            lambda: self.lbl_sup_count.setText(
+                f"已选 {len(self.super_table.selectionModel().selectedRows())} 项"
+            )
+        )
+        vsl.addWidget(self.super_table, 1)
+
+        sup_foot = QHBoxLayout()
+        self.super_type = StyledComboBox()
+        self.super_type.addItems(["A-only", "A/B", "Virtual A/B"])
+        self.super_type.setCurrentText("Virtual A/B")
+        self.super_sparse = QCheckBox("Sparse 输出")
+        self.super_sparse.setChecked(True)
+        b_sup = QPushButton("配置参数并合成 super.img")
+        b_sup.setObjectName("primary")
+        b_sup.clicked.connect(self._repack_super)
+        sup_foot.addWidget(QLabel("方案:"))
+        sup_foot.addWidget(self.super_type)
+        sup_foot.addWidget(self.super_sparse)
+        sup_foot.addStretch(1)
+        sup_foot.addWidget(b_sup)
+        vsl.addLayout(sup_foot)
+        self.img_stack.addWidget(v_sup)
+
+        self._switch_img_tab(0)
+        return page
+
+    # ---------------- Page 3: Toolchain & CLI Settings ----------------
+    def _build_runtime_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        top = QHBoxLayout()
+        t = QLabel("工具链与回包参数")
+        t.setObjectName("pageTitle")
+        top.addWidget(t)
+        top.addStretch(1)
+        seg_bar, self.tc_seg_btns = self._make_segmented_bar(
+            ["环境与后端", "CLI 高级参数"], self._switch_tc_tab
+        )
+        top.addWidget(seg_bar)
+        lay.addLayout(top)
+
+        self.tc_stack = QStackedWidget()
+        lay.addWidget(self.tc_stack, 1)
+
+        # Tab 0: Backend & Capabilities
+        v_be = QWidget()
+        vbl = QVBoxLayout(v_be)
+        vbl.setContentsMargins(0, 0, 0, 0)
+        vbl.setSpacing(10)
+
+        be_card = QFrame()
+        be_card.setObjectName("glassPanel")
+        bc = QGridLayout(be_card)
+        bc.setContentsMargins(16, 14, 16, 14)
+        bc.setSpacing(10)
+
+        self.theme_combo = StyledComboBox()
+        self.theme_combo.addItems(["浅色", "深色"])
+        self.theme_combo.currentTextChanged.connect(self._on_theme_combo)
+
+        self.backend = StyledComboBox()
+        self.backend.addItems(["native", "wsl"])
+
+        self.tool_dir = QLineEdit()
+        self.tool_dir.setPlaceholderText("自定义 Windows 工具目录（可选）")
+        b_browse = QPushButton("浏览")
+        b_browse.clicked.connect(self._browse_tools_dir)
+        b_save_be = QPushButton("保存配置")
+        b_save_be.setObjectName("primary")
+        b_save_be.clicked.connect(self._save_backend)
+        b_boot = QPushButton("自动补齐 Windows 工具")
+        b_boot.clicked.connect(self._bootstrap_tools)
+        self.backend_label = QLabel("检测中...")
+        self.backend_label.setObjectName("muted")
+
+        bc.addWidget(QLabel("界面主题"), 0, 0)
+        bc.addWidget(self.theme_combo, 0, 1)
+        bc.addWidget(QLabel("运行后端"), 0, 2)
+        bc.addWidget(self.backend, 0, 3)
+
+        bc.addWidget(QLabel("工具目录"), 1, 0)
+        bc.addWidget(self.tool_dir, 1, 1, 1, 2)
+        row_btns = QHBoxLayout()
+        row_btns.addWidget(b_browse)
+        row_btns.addWidget(b_save_be)
+        bc.addLayout(row_btns, 1, 3)
+
+        bc.addWidget(self.backend_label, 2, 0, 1, 3)
+        bc.addWidget(b_boot, 2, 3)
+        vbl.addWidget(be_card)
+
+        cap_card = QFrame()
+        cap_card.setObjectName("glassPanel")
+        cl = QVBoxLayout(cap_card)
+        cl.setContentsMargins(14, 12, 14, 12)
+        self.capability_table = self._make_table(["功能", "状态", "工具"], multi=False)
+        cl.addWidget(self.capability_table, 1)
+        vbl.addWidget(cap_card, 1)
+        self.tc_stack.addWidget(v_be)
+
+        # Tab 1: CLI Advanced Settings (13 keys)
+        v_cli = QFrame()
+        v_cli.setObjectName("glassPanel")
+        vcl = QVBoxLayout(v_cli)
+        vcl.setContentsMargins(16, 14, 16, 14)
+        vcl.setSpacing(10)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        inner = QWidget()
+        grid = QGridLayout(inner)
+        grid.setHorizontalSpacing(18)
+        grid.setVerticalSpacing(10)
+
+        self.cli_combos: dict[str, StyledComboBox] = {}
+        cli_specs = [
+            ("REPACK_EROFS_IMG", "镜像文件系统", ["EXT4", "EROFS"]),
+            ("REPACK_SPARSE_IMG", "默认输出稀疏", ["RAW", "Sparse"]),
+            ("REPACK_TO_RW", "镜像读写权限", ["RO", "RW"]),
+            ("RESIZE_IMG", "EXT4 压缩空间", ["True", "False"]),
+            ("RESIZE_EROFSIMG", "EROFS 压缩算法", ["无", "lz4hc", "lz4"]),
+            ("EROFS_LEVEL", "EROFS 压缩等级", [str(i) for i in range(1, 13)]),
+            ("EROFS_OLD_KERNEL", "旧内核 EROFS 兼容", ["False", "True"]),
+            ("REPACK_BR_LEVEL", "Brotli 压缩等级", [str(i) for i in range(0, 10)]),
+            ("UNPACK_SPLIT_DAT", "DAT 分段数", ["5", "10", "15", "20", "30"]),
+            ("SUPER_SIZE", "Super 总大小", ["AUTO", "9126805504", "12884901888"]),
+            ("GROUP_NAME", "动态分区组名", ["qti_dynamic_partitions", "google_dynamic_partitions"]),
+            ("UTC", "打包时间戳", ["LIVE", "0"]),
+            ("BOOT_SKIP_RAMDISK", "Boot 跳过 Ramdisk", ["False", "True"]),
+        ]
+        for i, (key, title, opts) in enumerate(cli_specs):
+            r, c = divmod(i, 2)
+            box = QHBoxLayout()
+            lbl = QLabel(f"{title} ({key})")
+            lbl.setMinimumWidth(210)
+            cb = StyledComboBox()
+            cb.setEditable(key == "SUPER_SIZE")
+            cb.addItems(opts)
+            self.cli_combos[key] = cb
+            box.addWidget(lbl)
+            box.addWidget(cb, 1)
+            grid.addLayout(box, r, c)
+
+        scroll.setWidget(inner)
+        vcl.addWidget(scroll, 1)
+
+        cli_foot = QHBoxLayout()
+        cli_foot.addStretch(1)
+        b_save_cli = QPushButton("保存 CLI 设置")
+        b_save_cli.setObjectName("primary")
+        b_save_cli.clicked.connect(self._save_cli_settings)
+        cli_foot.addWidget(b_save_cli)
+        vcl.addLayout(cli_foot)
+        self.tc_stack.addWidget(v_cli)
+
+        self._switch_tc_tab(0)
+        return page
+
+    # ---------------- Page 4: Advanced (AVB / OTA / Plugins) ----------------
+    def _build_advanced_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        top = QHBoxLayout()
+        t = QLabel("高级工具")
+        t.setObjectName("pageTitle")
+        top.addWidget(t)
+        top.addStretch(1)
+        seg_bar, self.adv_seg_btns = self._make_segmented_bar(
+            ["AVB / VBMeta", "OTA 工作区", "插件管理"], self._switch_adv_tab
+        )
+        top.addWidget(seg_bar)
+        lay.addLayout(top)
+
+        self.adv_stack = QStackedWidget()
+        lay.addWidget(self.adv_stack, 1)
+
+        # Sub 0: AVB
+        v_avb = QWidget()
+        al = QHBoxLayout(v_avb)
+        al.setContentsMargins(0, 0, 0, 0)
+        al.setSpacing(12)
+
+        avb_left = QFrame()
+        avb_left.setObjectName("glassPanel")
+        avl = QVBoxLayout(avb_left)
+        avl.setContentsMargins(16, 14, 16, 14)
+        avl.setSpacing(10)
+
+        p_row = QHBoxLayout()
+        self.avb_path = QLineEdit()
+        self.avb_path.setPlaceholderText("选择镜像文件（如 vbmeta.img / boot.img）")
+        b_avb_br = QPushButton("浏览")
+        b_avb_br.clicked.connect(self._browse_avb_image)
+        p_row.addWidget(self.avb_path, 1)
+        p_row.addWidget(b_avb_br)
+        avl.addWidget(QLabel("目标镜像路径"))
+        avl.addLayout(p_row)
+
+        act_row = QHBoxLayout()
+        b_info = QPushButton("解析信息")
+        b_info.clicked.connect(lambda: self._avb_call("info"))
+        b_ver = QPushButton("验证签名")
+        b_ver.clicked.connect(lambda: self._avb_call("verify"))
+        b_era = QPushButton("去除签名")
+        b_era.setObjectName("danger")
+        b_era.clicked.connect(lambda: self._avb_call("erase"))
+        for b in (b_info, b_ver, b_era):
+            act_row.addWidget(b)
+        avl.addLayout(act_row)
+
+        self.avb_kind = StyledComboBox()
+        self.avb_kind.addItems(["Hash footer", "Hashtree footer"])
+        self.avb_key_mode = StyledComboBox()
+        self.avb_key_mode.addItems(
+            ["无密钥（不签名）", "内置 RSA2048 测试密钥", "内置 RSA4096 测试密钥", "自定义密钥"]
+        )
+        self.avb_key_mode.setCurrentText("内置 RSA4096 测试密钥")
+        self.avb_key_path = QLineEdit()
+        self.avb_key_path.setPlaceholderText("自定义 PEM 密钥路径")
+        b_key = QPushButton("选择密钥")
+        b_key.clicked.connect(self._browse_avb_key)
+        k_row = QHBoxLayout()
+        k_row.addWidget(self.avb_key_path, 1)
+        k_row.addWidget(b_key)
+
+        b_add = QPushButton("添加 / 重签 Footer")
+        b_add.setObjectName("primary")
+        b_add.clicked.connect(self._avb_add_footer)
+
+        avl.addWidget(QLabel("Footer 类型"))
+        avl.addWidget(self.avb_kind)
+        avl.addWidget(QLabel("签名密钥"))
+        avl.addWidget(self.avb_key_mode)
+        avl.addLayout(k_row)
+        avl.addWidget(b_add)
+        avl.addStretch(1)
+
+        self.avb_output = QPlainTextEdit()
+        self.avb_output.setObjectName("darkMono")
+        self.avb_output.setReadOnly(True)
+        self.avb_output.setMaximumBlockCount(3000)
+        self.avb_output.setPlaceholderText("AVB 解析与签名结果将显示在此处...")
+
+        al.addWidget(avb_left, 5)
+        al.addWidget(self.avb_output, 6)
+        self.adv_stack.addWidget(v_avb)
+
+        # Sub 1: OTA Workspace
+        v_ota = QFrame()
+        v_ota.setObjectName("glassPanel")
+        ol = QVBoxLayout(v_ota)
+        ol.setContentsMargins(16, 14, 16, 14)
+        ol.setSpacing(10)
+
+        r1 = QHBoxLayout()
+        self.ota_zip_combo = StyledComboBox()
+        self.ota_zip_combo.currentTextChanged.connect(self._ota_select_zip)
+        b_ota_ref = QPushButton("刷新状态")
+        b_ota_ref.clicked.connect(self._refresh_ota)
+        b_ota_dir = QPushButton("打开 OTA_WORK")
+        b_ota_dir.clicked.connect(self._open_ota_dir)
+        r1.addWidget(QLabel("目标 OTA:"))
+        r1.addWidget(self.ota_zip_combo, 1)
+        r1.addWidget(b_ota_ref)
+        r1.addWidget(b_ota_dir)
+        ol.addLayout(r1)
+
+        r2 = QHBoxLayout()
+        b_imp_ota = QPushButton("导入 OTA ZIP")
+        b_imp_ota.clicked.connect(self._ota_import_zip)
+        b_imp_img = QPushButton("导入替换镜像")
+        b_imp_img.clicked.connect(self._ota_import_images)
+        self.ota_disable_avb = QCheckBox("禁用 AVB 修补")
+        b_gen_k = QPushButton("生成密钥")
+        b_gen_k.clicked.connect(self._ota_generate_keys)
+        b_patch = QPushButton("修补 OTA")
+        b_patch.setObjectName("primary")
+        b_patch.clicked.connect(self._ota_patch)
+        b_verify = QPushButton("验证 OTA")
+        b_verify.setObjectName("primary")
+        b_verify.clicked.connect(self._ota_verify)
+        for w in (b_imp_ota, b_imp_img, self.ota_disable_avb, b_gen_k, b_patch, b_verify):
+            r2.addWidget(w)
+        ol.addLayout(r2)
+
+        r3 = QHBoxLayout()
+        self.ota_super_parts = QLineEdit()
+        self.ota_super_parts.setPlaceholderText("可选：新增 super 动态分区名（逗号分隔）")
+        self.ota_key_label = QLabel("密钥状态：未知")
+        self.ota_key_label.setObjectName("muted")
+        r3.addWidget(self.ota_super_parts, 1)
+        r3.addWidget(self.ota_key_label)
+        ol.addLayout(r3)
+
+        self.ota_files = QPlainTextEdit()
+        self.ota_files.setObjectName("darkMono")
+        self.ota_files.setReadOnly(True)
+        ol.addWidget(self.ota_files, 1)
+        self.adv_stack.addWidget(v_ota)
+
+        # Sub 2: Plugins
+        v_plg = QFrame()
+        v_plg.setObjectName("glassPanel")
+        plg = QVBoxLayout(v_plg)
+        plg.setContentsMargins(16, 14, 16, 14)
+        plg.setSpacing(10)
+
+        self.plugin_list = QListWidget()
+        plg.addWidget(self.plugin_list, 1)
+
+        pr = QHBoxLayout()
+        b_pr = QPushButton("刷新插件")
+        b_pr.clicked.connect(self.refresh_plugins)
+        b_pi = QPushButton("安装插件 ZIP")
+        b_pi.setObjectName("primary")
+        b_pi.clicked.connect(self._install_plugin)
+        b_pd = QPushButton("删除选中插件")
+        b_pd.setObjectName("danger")
+        b_pd.clicked.connect(self._remove_plugin)
+        pr.addWidget(b_pr)
+        pr.addWidget(b_pi)
+        pr.addStretch(1)
+        pr.addWidget(b_pd)
+        plg.addLayout(pr)
+        self.adv_stack.addWidget(v_plg)
+
+        self._switch_adv_tab(0)
+        return page
+
+    # ---------------- Page 5: MCP Connection ----------------
+    def _build_mcp_page(self) -> QWidget:
+        page = QWidget()
+        lay = QVBoxLayout(page)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(10)
+
+        t = QLabel("MCP 连接配置")
+        t.setObjectName("pageTitle")
+        s = QLabel("让支持 MCP 的 AI 客户端调用同一套工程与镜像操作")
+        s.setObjectName("muted")
+        lay.addWidget(t)
+        lay.addWidget(s)
+
+        card = QFrame()
+        card.setObjectName("glassPanel")
+        cl = QVBoxLayout(card)
+        cl.setContentsMargins(16, 14, 16, 14)
+        cl.setSpacing(10)
+
+        if getattr(sys, "frozen", False):
+            cfg = {"mcpServers": {"android-rom-toolkit": {"command": sys.executable, "args": ["--mcp"]}}}
+        else:
+            cfg = {
+                "mcpServers": {
+                    "android-rom-toolkit": {
+                        "command": sys.executable,
+                        "args": [str(self.controller.root / "Scripts" / "main.py"), "--mcp"],
+                    }
+                }
+            }
+        self.mcp_text = QPlainTextEdit(json.dumps(cfg, indent=2, ensure_ascii=False))
+        self.mcp_text.setObjectName("darkMono")
+        self.mcp_text.setReadOnly(True)
+        cl.addWidget(self.mcp_text, 1)
+
+        row = QHBoxLayout()
+        b_copy = QPushButton("复制连接配置")
+        b_copy.setObjectName("primary")
+        b_copy.clicked.connect(
+            lambda: (
+                QApplication.clipboard().setText(self.mcp_text.toPlainText()),
+                self.status.setText("已复制 MCP 配置"),
+            )
+        )
+        row.addWidget(b_copy)
+        row.addStretch(1)
+        cl.addLayout(row)
+        lay.addWidget(card, 1)
+        return page
+
+    # ---------------- Navigation & Layout Controls ----------------
+    def _switch_page(self, idx: int) -> None:
+        self.current_page = idx
+        self.pages.setCurrentIndex(idx)
+        for i, (btn, _ic, _lb) in enumerate(self.nav_buttons):
+            btn.setProperty("active", i == idx)
+            btn.style().unpolish(btn)
+            btn.style().polish(btn)
+        if idx == 1:
+            self.refresh_inputs()
+        elif idx == 3:
+            self._refresh_ota()
+
+    def _switch_img_tab(self, idx: int) -> None:
+        self.img_stack.setCurrentIndex(idx)
+        self._set_seg_active(self.img_seg_btns, idx)
+
+    def _switch_tc_tab(self, idx: int) -> None:
+        self.tc_stack.setCurrentIndex(idx)
+        self._set_seg_active(self.tc_seg_btns, idx)
+
+    def _switch_adv_tab(self, idx: int) -> None:
+        self.adv_stack.setCurrentIndex(idx)
+        self._set_seg_active(self.adv_seg_btns, idx)
+
+    def _toggle_sidebar(self) -> None:
+        self.sidebar_collapsed = not self.sidebar_collapsed
+        self.sidebar.setFixedWidth(64 if self.sidebar_collapsed else 196)
+        self.lbl_backend_title.setVisible(not self.sidebar_collapsed)
+        self.lbl_platform_note.setVisible(not self.sidebar_collapsed)
+        if self.sidebar_collapsed:
+            self.sidebar_backend_badge.setStyleSheet(
+                "padding: 2px 4px; font-size: 10px; border-radius: 8px;"
+            )
+            self.sidebar_footer.layout().setContentsMargins(0, 8, 0, 0)
+        else:
+            self.sidebar_backend_badge.setStyleSheet("")
+            self.sidebar_footer.layout().setContentsMargins(4, 8, 4, 0)
+
+        for btn, ic, lb in self.nav_buttons:
+            if self.sidebar_collapsed:
+                btn.setText(ic)
+                btn.setToolTip(lb)
+                btn.setStyleSheet("text-align: center; padding: 9px 0px;")
+            else:
+                btn.setText(f"{ic}   {lb}")
+                btn.setToolTip("")
+                btn.setStyleSheet("")
+
+    def _set_console_expanded(self, expanded: bool) -> None:
+        self.console_expanded = expanded
+        self.log.setVisible(expanded)
+        self.console_drawer.setFixedHeight(220 if expanded else 40)
+        self.console_toggle_btn.setText("收起" if expanded else "展开")
+
+    def _toggle_maximize(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    # ---------------- Data Refresh ----------------
+    def _require_project(self) -> str | None:
+        proj = self.project_combo.currentText().strip()
+        if not proj:
+            QMessageBox.information(self, "提示", "请先创建或选择一个工程。")
             return None
-        return [listing.item(index).data(Qt.UserRole) for index in range(listing.count())
-                if listing.item(index).checkState() == Qt.Checked]
+        return proj
 
-    def _convert(self, target):
-        project = self._require_project(); paths = self._selected_inputs()
-        if not project: return
-        if len(paths) != 1:
-            QMessageBox.information(self, "选择一个文件", "转换操作一次只能选择一个镜像文件。")
+    def _on_project_changed(self, _name: str) -> None:
+        if self.current_page == 1:
+            self.refresh_inputs()
+        elif self.current_page == 3:
+            self._refresh_ota()
+
+    def refresh_projects(self) -> None:
+        current = self.project_combo.currentText()
+        projects = self.controller.list_projects()
+        self.project_combo.blockSignals(True)
+        self.project_combo.clear()
+        for p in projects:
+            self.project_combo.addItem(p["name"])
+        if current and self.project_combo.findText(current) >= 0:
+            self.project_combo.setCurrentText(current)
+        self.project_combo.blockSignals(False)
+
+        self.stat_projects._val_label.setText(str(len(projects)))  # type: ignore[attr-defined]
+        self.stat_inputs._val_label.setText(str(sum(int(p.get("input_count", 0)) for p in projects)))  # type: ignore[attr-defined]
+        self.stat_outputs._val_label.setText(str(sum(int(p.get("output_count", 0)) for p in projects)))  # type: ignore[attr-defined]
+
+        self.project_table.setRowCount(0)
+        for p in projects:
+            r = self.project_table.rowCount()
+            self.project_table.insertRow(r)
+            self.project_table.setItem(r, 0, QTableWidgetItem(str(p.get("name", ""))))
+            self.project_table.setItem(r, 1, QTableWidgetItem(str(p.get("state", ""))))
+            self.project_table.setItem(r, 2, QTableWidgetItem(str(p.get("input_count", 0))))
+            self.project_table.setItem(r, 3, QTableWidgetItem(str(p.get("output_count", 0))))
+        self._filter_projects(self.proj_search.text())
+        if self.current_page == 1:
+            self.refresh_inputs()
+
+    def _filter_projects(self, text: str) -> None:
+        q = text.strip().lower()
+        for r in range(self.project_table.rowCount()):
+            item = self.project_table.item(r, 0)
+            self.project_table.setRowHidden(r, bool(q) and (not item or q not in item.text().lower()))
+
+    def refresh_inputs(self) -> None:
+        proj = self.project_combo.currentText().strip()
+        self.inputs.clear()
+        self.input_table.setRowCount(0)
+        self.partition_table.setRowCount(0)
+        self.super_table.setRowCount(0)
+        if not proj:
             return
-        self._start("convert", project=project, source=paths[0], target=target)
 
-    def _repack(self):
-        project = self._require_project(); rows = self.partition_table.selectionModel().selectedRows(); selection = [self.partition_table.item(i.row(), 0).text() for i in rows]
-        if not project: return
+        in_items = self.controller.list_inputs(proj)
+        for idx, item in enumerate(in_items):
+            self.inputs[str(idx)] = item
+            r = self.input_table.rowCount()
+            self.input_table.insertRow(r)
+            name = str(item["name"])
+            fmt = str(item.get("format", "")).lower()
+            label = image_label(name, fmt) if name.lower().endswith(".img") else name
+            self.input_table.setItem(r, 0, QTableWidgetItem(label))
+            self.input_table.setItem(r, 1, QTableWidgetItem(_fmt_size(item.get("size"))))
+
+        parts = self.controller.list_partitions(proj)
+        for item in parts:
+            r = self.partition_table.rowCount()
+            self.partition_table.insertRow(r)
+            self.partition_table.setItem(r, 0, QTableWidgetItem(str(item.get("name", ""))))
+            self.partition_table.setItem(r, 1, QTableWidgetItem(str(item.get("format", ""))))
+
+        outputs = self.controller.list_outputs(proj)
+        super_rows: list[tuple[str, str, str, object]] = []
+        for item in in_items:
+            if str(item.get("name", "")).lower().endswith(".img"):
+                super_rows.append((item["name"], "INPUT", str(item.get("format", "")).upper(), item.get("size")))
+        for item in outputs:
+            if str(item.get("name", "")).lower().endswith(".img"):
+                fmt = _image_format(item.get("path", ""))
+                super_rows.append((item["name"], "OUT", fmt, item.get("size")))
+
+        for name, src, fmt, sz in super_rows:
+            r = self.super_table.rowCount()
+            self.super_table.insertRow(r)
+            cell = QTableWidgetItem(image_label(name, fmt))
+            cell.setData(Qt.UserRole, name)
+            self.super_table.setItem(r, 0, cell)
+            self.super_table.setItem(r, 1, QTableWidgetItem(src))
+            self.super_table.setItem(r, 2, QTableWidgetItem(_fmt_size(sz)))
+
+        self.img_seg_btns[0].setText(f"1  输入文件 ({len(in_items)})")
+        self.img_seg_btns[1].setText(f"2  工作区分区 ({len(parts)})")
+        self.img_seg_btns[2].setText(f"3  合成 Super ({len(super_rows)})")
+
+    def refresh_runtime(self) -> None:
+        st = self.controller.toolchain_status()
+        mode = str(st.get("mode", "native"))
+        self.backend.setCurrentText(mode if mode in ("native", "wsl") else "native")
+        self.sidebar_backend_badge.setText("Native" if mode == "native" else "WSL")
+        self.backend_label.setText(str(st.get("label", mode)))
+
+        caps = st.get("capabilities", {}) or {}
+        self.capability_table.setRowCount(0)
+        for name, info in caps.items():
+            r = self.capability_table.rowCount()
+            self.capability_table.insertRow(r)
+            ok = bool(info.get("available")) if isinstance(info, dict) else bool(info)
+            tools = ", ".join(info.get("tools", [])) if isinstance(info, dict) else ""
+            self.capability_table.setItem(r, 0, QTableWidgetItem(str(name)))
+            self.capability_table.setItem(r, 1, QTableWidgetItem("可用" if ok else "缺失"))
+            self.capability_table.setItem(r, 2, QTableWidgetItem(tools))
+
+        cfg = self.controller.get_settings() or {}
+        for key, cb in self.cli_combos.items():
+            if key in cfg:
+                val = str(cfg[key])
+                if cb.findText(val) >= 0:
+                    cb.setCurrentText(val)
+                elif cb.isEditable():
+                    cb.setCurrentText(val)
+
+    def refresh_plugins(self) -> None:
+        self.plugin_list.clear()
+        for item in self.controller.list_plugins():
+            self.plugin_list.addItem(str(item.get("name", "")))
+
+    # ---------------- Project Actions ----------------
+    def _open_new_project_dialog(self) -> None:
+        dlg = NewProjectDialog(self)
+        if dlg.exec() == QDialog.Accepted and dlg.project_name():
+            self.controller.create_project(dlg.project_name())
+            self.refresh_projects()
+            self.project_combo.setCurrentText(dlg.project_name())
+            self._switch_page(1)
+
+    def _open_selected_project(self) -> None:
+        rows = self.project_table.selectionModel().selectedRows()
+        if rows:
+            name = self.project_table.item(rows[0].row(), 0).text()
+            self.project_combo.setCurrentText(name)
+            self._switch_page(1)
+
+    def _open_project_dir(self) -> None:
+        proj = self._require_project()
+        if proj:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.controller.root / proj)))
+
+    def _open_out_dir(self) -> None:
+        proj = self._require_project()
+        if proj:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.controller.root / proj / "OUT")))
+
+    def _open_workspace_dir(self) -> None:
+        proj = self._require_project()
+        if proj:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.controller.root / proj / "WORKSPACE")))
+
+    def _delete_project(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        if QMessageBox.question(self, "确认删除", f"确定删除工程 {proj} 吗？") == QMessageBox.Yes:
+            self.controller.delete_project(proj)
+            self.refresh_projects()
+
+    # ---------------- Image Pipeline Actions ----------------
+    def _selected_inputs(self) -> list[str]:
+        return [
+            self.inputs[str(i.row())]["path"]
+            for i in self.input_table.selectionModel().selectedRows()
+            if str(i.row()) in self.inputs
+        ]
+
+    def _import_files(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        paths, _ = QFileDialog.getOpenFileNames(self, "选择要导入的镜像或文件")
+        if paths:
+            self._thread_call(lambda: self.controller.import_inputs(proj, paths), "正在导入文件...")
+
+    def _import_rom_zip(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        path, _ = QFileDialog.getOpenFileName(self, "选择 ROM ZIP 包", "", "ZIP Files (*.zip);;All Files (*)")
+        if path:
+            self._thread_call(lambda: self.controller.import_rom_archive(proj, path), "正在导入 ROM ZIP...")
+
+    def _choose_partitions(self, title: str, names: list[str]) -> list[str] | None:
+        dlg = StyledDialog(self, title, f"共检测到 {len(names)} 个分区", 420)
+        lst = QListWidget()
+        for n in names:
+            it = QListWidgetItem(n)
+            it.setCheckState(Qt.Checked)
+            lst.addItem(it)
+        dlg.body_layout.addWidget(lst)
+
+        row = QHBoxLayout()
+        b_all = QPushButton("全选")
+        b_all.clicked.connect(
+            lambda: [lst.item(i).setCheckState(Qt.Checked) for i in range(lst.count())]
+        )
+        b_none = QPushButton("全不选")
+        b_none.clicked.connect(
+            lambda: [lst.item(i).setCheckState(Qt.Unchecked) for i in range(lst.count())]
+        )
+        ok = QPushButton("开始提取")
+        ok.setObjectName("primary")
+        ok.clicked.connect(dlg.accept)
+        row.addWidget(b_all)
+        row.addWidget(b_none)
+        row.addStretch(1)
+        row.addWidget(ok)
+        dlg.body_layout.addLayout(row)
+
+        if dlg.exec() != QDialog.Accepted:
+            return None
+        return [lst.item(i).text() for i in range(lst.count()) if lst.item(i).checkState() == Qt.Checked]
+
+    def _extract(self) -> None:
+        proj = self._require_project()
+        paths = self._selected_inputs()
+        if not proj or not paths:
+            return
+        params: dict = {"project": proj, "sources": paths, "deep": self.deep.isChecked()}
+        if len(paths) == 1:
+            row_idx = str(self.input_table.selectionModel().selectedRows()[0].row())
+            fmt = str(self.inputs.get(row_idx, {}).get("format", "")).lower()
+            if fmt == "payload":
+                parts = [p["name"] if isinstance(p, dict) else str(p) for p in self.controller.payload_partitions(proj, paths[0])]
+                chosen = self._choose_partitions("选择 Payload 分区", parts)
+                if not chosen:
+                    return
+                params["payload_partitions"] = chosen
+            elif fmt == "super":
+                parts = self.controller.super_partitions(proj, paths[0])
+                chosen = self._choose_partitions("选择 super 逻辑分区", parts)
+                if not chosen:
+                    return
+                params["super_partitions"] = chosen
+        self._start("extract", **params)
+
+    def _extract_by_type(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        mapping = {
+            "IMG / Sparse / Boot": {"img", "sparse", "boot", "erofs", "ext4", "raw"},
+            "Payload.bin": {"payload"},
+            "new.dat": {"dat"},
+            "new.dat.br": {"dat.br", "br"},
+            "WIN 分片": {"win"},
+            "super.img": {"super"},
+        }
+        wanted = mapping.get(self.batch_type.currentText(), set())
+        matches = [v for v in self.inputs.values() if str(v.get("format", "")).lower() in wanted]
+        if not matches:
+            QMessageBox.information(self, "提示", "当前工程中没有匹配该类型的输入文件。")
+            return
+        self._start("extract", project=proj, sources=[m["path"] for m in matches], deep=self.deep.isChecked())
+
+    def _convert(self, target: str) -> None:
+        proj = self._require_project()
+        paths = self._selected_inputs()
+        if not proj or not paths:
+            return
+        self._start("convert", project=proj, source=paths[0], target=target)
+
+    def _repack(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        selection = [
+            self.partition_table.item(i.row(), 0).text()
+            for i in self.partition_table.selectionModel().selectedRows()
+        ]
         if not selection:
-            QMessageBox.information(self, "选择分区", "请先在工作区分区列表中选择要回包的分区。")
+            QMessageBox.information(self, "提示", "请先选择要回包的工作区分区。")
             return
-        options = self._repack_options(len(selection))
-        if options is None: return
-        params = {"project": project, "sparse": options.pop("sparse"), "target": {"IMG": "img", "DAT": "dat", "DAT.BR": "dat.br"}[self.repack_target.currentText()], **options}
-        operation = "repack" if len(selection) == 1 else "repack_batch"
-        # The single-partition worker accepts one validated name; passing the
-        # one-element list used by the multi-select table makes
-        # ProjectLayout.validate_component raise a confusing TypeError.
-        params["partition" if operation == "repack" else "partitions"] = selection[0] if operation == "repack" else selection
-        self._start(operation, **params)
+        dlg = RepackParamsDialog(
+            self,
+            selection,
+            default_target=self.repack_target.currentText(),
+            default_sparse=self.repack_sparse.isChecked(),
+        )
+        if dlg.exec() != QDialog.Accepted:
+            return
+        opts = dlg.options()
+        if len(selection) == 1:
+            self._start("repack", project=proj, partition=selection[0], **opts)
+        else:
+            self._start("repack_batch", project=proj, partitions=selection, **opts)
 
-    def _repack_options(self, count):
-        dialog = StyledDialog(self, "回包参数", (480, 390)); form = QFormLayout(); fs = StyledComboBox(); fs.addItems(["自动（按原始文件系统）", "EXT4", "EROFS"]); size = StyledComboBox(); size.addItems(["保留原始尺寸", "自动估算", "自定义 MiB"]); custom = QLineEdit(); custom.setPlaceholderText("例如 4096"); comp = StyledComboBox(); comp.addItems(["lz4hc", "lz4", "zstd", "lzma"]); level = QSpinBox(); level.setRange(1, 12); level.setValue(9); sparse = QCheckBox("输出 Android Sparse 镜像"); form.addRow(QLabel(f"已选择 {count} 个分区", objectName="dialogHint")); form.addRow("文件系统", fs); form.addRow("镜像大小", size); form.addRow("自定义 MiB", custom); form.addRow("EROFS 压缩", comp); form.addRow("压缩等级", level); form.addRow(sparse); dialog.body.addLayout(form); buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel); buttons.button(QDialogButtonBox.StandardButton.Ok).setText("确定"); buttons.button(QDialogButtonBox.StandardButton.Cancel).setText("取消"); buttons.accepted.connect(dialog.accept); buttons.rejected.connect(dialog.reject); dialog.body.addWidget(buttons)
-        if dialog.exec() != QDialog.Accepted: return None
-        mode = {"自动（按原始文件系统）": "auto", "EXT4": "ext", "EROFS": "erofs"}[fs.currentText()]; image_size = "original" if size.currentText() == "保留原始尺寸" else "auto"
-        if size.currentText() == "自定义 MiB":
-            try: image_size = str(max(1, int(float(custom.text()))))
-            except ValueError: QMessageBox.warning(self, "参数错误", "自定义镜像大小必须是 MiB 数字。"); return None
-        return {"filesystem": mode, "image_size": image_size, "erofs_compressor": comp.currentText(), "erofs_level": level.value(), "sparse": sparse.isChecked()}
-
-    def _repack_super(self):
-        project = self._require_project()
-        if not project: return
-        rows = self.super_table.selectionModel().selectedRows(); sources = []
-        for i in rows:
-            cell = self.super_table.item(i.row(), 0)
+    def _repack_super(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        rows = self.super_table.selectionModel().selectedRows()
+        if not rows:
+            QMessageBox.information(self, "提示", "请先选择参与合成的镜像。")
+            return
+        sources: list[str] = []
+        for idx in rows:
+            cell = self.super_table.item(idx.row(), 0)
             name = cell.data(Qt.UserRole) or cell.text()
-            source = self.super_table.item(i.row(), 1).text(); sources.append(str(self.controller.root / project / source / name))
-        if not sources:
-            QMessageBox.information(self, "选择镜像", "请先选择要合成 super.img 的镜像。")
-            return
-        self._start("repack_super", project=project, sources=sources, super_type={"A-only": 0, "A/B": 1, "Virtual A/B": 2}[self.super_type.currentText()], sparse=self.super_sparse.isChecked())
+            src_dir = self.super_table.item(idx.row(), 1).text()
+            sources.append(str(self.controller.root / proj / src_dir / name))
 
-    def _thread_call(self, fn, message):
+        dlg = SuperParamsDialog(
+            self,
+            len(sources),
+            default_type=self.super_type.currentText(),
+            default_sparse=self.super_sparse.isChecked(),
+            current_settings=self.controller.get_settings(),
+        )
+        if dlg.exec() != QDialog.Accepted:
+            return
+        stype, sparse, updates = dlg.result_config()
+        if updates:
+            self.controller.update_settings(updates)
+        self._start("repack_super", project=proj, sources=sources, super_type=stype, sparse=sparse)
+
+    # ---------------- Runtime & Settings Actions ----------------
+    def _on_theme_combo(self, text: str) -> None:
+        target = "dark" if text == "深色" else "light"
+        if target != self.ui_theme:
+            self.ui_theme = target
+            self._save_theme()
+            self._apply_theme()
+
+    def _browse_tools_dir(self) -> None:
+        d = QFileDialog.getExistingDirectory(self, "选择工具目录")
+        if d:
+            self.tool_dir.setText(d)
+
+    def _save_backend(self) -> None:
+        self.controller.configure_tools(self.tool_dir.text().strip(), self.backend.currentText())
+        self.refresh_runtime()
+        self.status.setText("工具链配置已保存")
+
+    def _bootstrap_tools(self) -> None:
+        self._thread_call(lambda: self.controller.bootstrap_tools(), "正在自动补齐 Windows 工具...")
+
+    def _save_cli_settings(self) -> None:
+        updates = {k: cb.currentText() for k, cb in self.cli_combos.items()}
+        self.controller.update_settings(updates)
+        self.status.setText("CLI 高级参数已保存")
+
+    # ---------------- Advanced: AVB / OTA / Plugins ----------------
+    def _browse_avb_image(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "选择镜像文件")
+        if p:
+            self.avb_path.setText(p)
+
+    def _browse_avb_key(self) -> None:
+        p, _ = QFileDialog.getOpenFileName(self, "选择 RSA PEM 密钥", "", "PEM Keys (*.pem);;All Files (*)")
+        if p:
+            self.avb_key_path.setText(p)
+
+    def _avb_call(self, op: str) -> None:
+        path = self.avb_path.text().strip()
+        if not path:
+            return
+        fn_map = {
+            "info": lambda: self.controller.avb_info(path),
+            "verify": lambda: self.controller.avb_verify(path),
+            "erase": lambda: self.controller.avb_erase_footer(path),
+        }
+        self._thread_call(fn_map[op], f"正在执行 AVB {op}...")
+
+    def _avb_add_footer(self) -> None:
+        path = self.avb_path.text().strip()
+        if not path:
+            return
+        kind = "hashtree" if "Hashtree" in self.avb_kind.currentText() else "hash"
+        km = self.avb_key_mode.currentText()
+        key = None
+        if "RSA2048" in km:
+            key = "builtin:rsa2048"
+        elif "RSA4096" in km:
+            key = "builtin:rsa4096"
+        elif "自定义" in km:
+            key = self.avb_key_path.text().strip() or None
+        self._thread_call(
+            lambda: self.controller.avb_add_footer(path, kind=kind, key=key),
+            "正在添加 AVB Footer...",
+        )
+
+    def _refresh_ota(self) -> None:
+        proj = self.project_combo.currentText().strip()
+        if not proj:
+            return
+        st = self.controller.ota_status(proj)
+        self.ota_zip_combo.blockSignals(True)
+        self.ota_zip_combo.clear()
+        for z in st.get("stock_zips", []):
+            self.ota_zip_combo.addItem(str(z))
+        if st.get("selected"):
+            self.ota_zip_combo.setCurrentText(str(st["selected"]))
+        self.ota_zip_combo.blockSignals(False)
+        self.ota_key_label.setText(f"密钥状态：{'已就绪' if st.get('keys') else '未生成'}")
+        lines = [
+            f"Stock ZIPs : {', '.join(st.get('stock_zips', [])) or '无'}",
+            f"Input IMGs : {', '.join(st.get('input_images', [])) or '无'}",
+            f"Signed ZIPs: {', '.join(st.get('signed_zips', [])) or '无'}",
+        ]
+        self.ota_files.setPlainText("\n".join(lines))
+
+    def _open_ota_dir(self) -> None:
+        proj = self._require_project()
+        if proj:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.controller.root / proj / "OTA_WORK")))
+
+    def _ota_select_zip(self, name: str) -> None:
+        proj = self.project_combo.currentText().strip()
+        if proj and name:
+            self._thread_call(lambda: self.controller.ota_select_zip(proj, name), "切换目标 OTA...")
+
+    def _ota_import_zip(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        src, _ = QFileDialog.getOpenFileName(self, "导入 OTA ZIP", "", "ZIP Files (*.zip)")
+        if not src:
+            return
+        layout = self.controller._layout(proj)
+        dst_dir = Path(layout["ota_stock"]) if isinstance(layout, dict) and "ota_stock" in layout else (self.controller.root / proj / "OTA_WORK" / "stock-zip")
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        target = dst_dir / Path(src).name
+        shutil.copy2(src, target)
+        self.controller.ota_select_zip(proj, target.name)
+        self._refresh_ota()
+
+    def _ota_import_images(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        files, _ = QFileDialog.getOpenFileNames(self, "导入替换镜像", "", "IMG Files (*.img);;All Files (*)")
+        if not files:
+            return
+        layout = self.controller._layout(proj)
+        dst_dir = Path(layout["ota_input"]) if isinstance(layout, dict) and "ota_input" in layout else (self.controller.root / proj / "OTA_WORK" / "input-img")
+        dst_dir.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            shutil.copy2(f, dst_dir / Path(f).name)
+        self._refresh_ota()
+
+    def _ota_generate_keys(self) -> None:
+        proj = self._require_project()
+        if proj:
+            self._thread_call(lambda: self.controller.ota_generate_keys(proj), "正在生成 OTA 签名密钥...")
+
+    def _ota_patch(self) -> None:
+        proj = self._require_project()
+        if not proj:
+            return
+        names = [x.strip() for x in self.ota_super_parts.text().split(",") if x.strip()] or None
+        self._thread_call(
+            lambda: self.controller.ota_patch(
+                proj, disable_avb=self.ota_disable_avb.isChecked(), super_partitions=names
+            ),
+            "正在修补 OTA...",
+        )
+
+    def _ota_verify(self) -> None:
+        proj = self._require_project()
+        if proj:
+            self._thread_call(lambda: self.controller.ota_verify(proj), "正在验证 OTA 签名...")
+
+    def _install_plugin(self) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, "选择插件 ZIP", "", "ZIP Files (*.zip)")
+        if path:
+            self._thread_call(lambda: self.controller.install_plugin(path), "正在安装插件...")
+
+    def _remove_plugin(self) -> None:
+        item = self.plugin_list.currentItem()
+        if item:
+            self._thread_call(lambda: self.controller.remove_plugin(item.text()), "正在移除插件...")
+
+    # ---------------- Background Jobs & Event Stream ----------------
+    def _busy(self, running: bool, label: str = "就绪") -> None:
+        self.progress.setVisible(running)
+        self.cancel_btn.setEnabled(running and self.process is not None)
+        self.status.setText(label)
+        self.status_pill.setText("● 任务运行中" if running else "● 就绪")
+
+    def _log(self, msg: str) -> None:
+        if msg:
+            self.log.appendPlainText(msg)
+
+    def _start(self, operation: str, **params) -> None:
         if self.process is not None or self._thread_busy:
+            QMessageBox.information(self, "任务运行中", "请等待当前任务完成或先取消任务。")
             return
-        self._thread_busy = True
-        self._busy(True); self.status.setText(message)
-        def run():
-            try: self.events.put({"event": "result", "data": {"outputs": fn()}})
-            except Exception as e: self.events.put({"event": "error", "message": str(e)})
-            self.events.put({"event": "finished"})
-        threading.Thread(target=run, daemon=True).start()
+        self._set_console_expanded(True)
+        self._log(f">>> 开始任务: {operation}")
+        self.process = self.controller.start_job(self.controller.job_request(operation, **params))
+        self._busy(True, f"运行中: {operation}...")
 
-    def _start(self, operation, **params):
-        if self.process is not None or self._thread_busy: return
-        try: self.process = self.controller.start_job(self.controller.job_request(operation, **params))
-        except Exception as e: QMessageBox.critical(self, "无法启动任务", str(e)); return
-        self.cancelled = False; self._busy(True); self.status.setText("任务运行中…"); self._log(f"开始任务：{operation}  ·  {params.get('project', '')}")
-        process = self.process
-        def read():
-            for line in process.stdout:
-                try: self.events.put(json.loads(line))
-                except ValueError: self.events.put({"event": "log", "message": line.strip()})
-            process.wait(); self.events.put({"event": "finished", "code": process.returncode})
+        def read() -> None:
+            proc = self.process
+            if proc is None or proc.stdout is None:
+                self.events.put({"event": "finished", "code": -1})
+                return
+            for line in proc.stdout:
+                text = line.strip()
+                if not text:
+                    continue
+                try:
+                    self.events.put(json.loads(text))
+                except ValueError:
+                    self.events.put({"event": "log", "message": text})
+            proc.wait()
+            self.events.put({"event": "finished", "code": proc.returncode})
+
         threading.Thread(target=read, daemon=True).start()
 
-    def _busy(self, busy):
-        for button in self._action_buttons:
-            button.setEnabled(not busy)
-        self.cancel_btn.setEnabled(busy and self.process is not None); self.progress.setVisible(busy)
+    def _thread_call(self, fn, message: str) -> None:
+        if self.process is not None or self._thread_busy:
+            QMessageBox.information(self, "任务运行中", "请等待当前任务完成。")
+            return
+        self._thread_busy = True
+        self._set_console_expanded(True)
+        self._busy(True, message)
+        self._log(f">>> {message}")
 
-    def _poll(self):
+        def run() -> None:
+            try:
+                res = fn()
+                self.events.put({"event": "result", "data": {"outputs": res}})
+            except Exception as exc:
+                self.events.put({"event": "error", "message": str(exc)})
+            finally:
+                self.events.put({"event": "finished", "code": 0})
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def _cancel_job(self) -> None:
+        if self.process is not None:
+            try:
+                self.process.terminate()
+                self._log("[已取消] 用户终止了当前任务")
+            except Exception:
+                pass
+
+    def _poll(self) -> None:
         for _ in range(120):
-            try: event = self.events.get_nowait()
-            except queue.Empty: break
+            try:
+                event = self.events.get_nowait()
+            except queue.Empty:
+                break
             kind = event.get("event")
-            if kind == "log": self._log(event.get("message", ""))
-            elif kind == "progress": self.status.setText(event.get("message", "任务运行中…"))
-            elif kind == "error": self._log("失败：" + event.get("message", "")); self.status.setText("任务失败 · 详情见日志")
+            if kind == "log":
+                self._log(str(event.get("message", "")))
+            elif kind == "progress":
+                self.status.setText(str(event.get("message", "任务运行中...")))
+            elif kind == "error":
+                self._log("失败：" + str(event.get("message", "")))
+                self.status.setText("任务失败 · 详情见日志")
             elif kind == "result":
-                data = event.get("data", {})
-                avb_data = data.get("outputs") if isinstance(data, dict) else None
-                if isinstance(avb_data, dict) and hasattr(self, "avb_output") and ("output" in avb_data or "operation" in avb_data):
-                    self.avb_output.setPlainText(str(avb_data.get("output", "")) or json.dumps(avb_data, ensure_ascii=False, indent=2))
-                outputs = data.get("outputs", []) if isinstance(data, dict) else []
-                if isinstance(outputs, dict):
-                    self._log(json.dumps(outputs, ensure_ascii=False, indent=2))
+                data = event.get("data", {}) or {}
+                outputs = data.get("outputs", [])
+                if isinstance(outputs, dict) and ("output" in outputs or "operation" in outputs):
+                    self.avb_output.setPlainText(
+                        str(outputs.get("output") or json.dumps(outputs, indent=2, ensure_ascii=False))
+                    )
+                if isinstance(outputs, (list, tuple)):
+                    for o in outputs:
+                        self._log(f"[结果] {o}")
                     count = len(outputs)
-                elif isinstance(outputs, (list, tuple)):
-                    self._log_many(["输出：" + str(x) for x in outputs]); count = len(outputs)
+                elif isinstance(outputs, dict):
+                    self._log(json.dumps(outputs, indent=2, ensure_ascii=False))
+                    count = len(outputs)
                 else:
-                    self._log("输出：" + str(outputs)); count = 1
+                    self._log(f"[结果] {outputs}")
+                    count = 1 if outputs else 0
                 self.status.setText(f"任务完成 · {count} 个结果")
-            elif kind == "toolchain": self._log_many(["已下载工具：" + x for x in event.get("data", {}).get("downloaded", [])]); self.refresh_runtime()
+            elif kind == "toolchain":
+                for dl in (event.get("data", {}) or {}).get("downloaded", []):
+                    self._log(f"[已下载工具] {dl}")
+                self.refresh_runtime()
             elif kind == "finished":
                 self.process = None
                 self._thread_busy = False
-                self._busy(False)
-                self.refresh()
-                self._refresh_plugins()
+                self._busy(False, self.status.text() if "失败" in self.status.text() else "就绪")
+                self.refresh_projects()
+                self.refresh_plugins()
                 if self.current_page == 3:
                     self._refresh_ota()
 
-    def _log(self, text): self._log_many([text])
-    def _log_many(self, lines):
-        clean = [ANSI.sub("", str(x)) for x in lines if x is not None]
-        if clean: self.log.appendPlainText("\n".join(clean))
+    # ---------------- Frameless Drag & 7px Edge Resize ----------------
+    def _edge_at(self, global_pos: QPoint) -> Qt.Edges:
+        margin = 7
+        rect = self.frameGeometry()
+        edge = Qt.Edges()
+        if global_pos.x() <= rect.left() + margin:
+            edge |= Qt.LeftEdge
+        elif global_pos.x() >= rect.right() - margin:
+            edge |= Qt.RightEdge
+        if global_pos.y() <= rect.top() + margin:
+            edge |= Qt.TopEdge
+        elif global_pos.y() >= rect.bottom() - margin:
+            edge |= Qt.BottomEdge
+        return edge
 
-    def _cancel(self):
-        if self.process and self.process.poll() is None:
-            self.cancelled = True
-            if os.name == "nt": subprocess.run(["taskkill", "/PID", str(self.process.pid), "/T", "/F"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **process_options())
-            else: self.process.terminate()
+    def _set_edge_cursor(self, edge: Qt.Edges) -> None:
+        left = bool(edge & Qt.LeftEdge)
+        right = bool(edge & Qt.RightEdge)
+        top = bool(edge & Qt.TopEdge)
+        bottom = bool(edge & Qt.BottomEdge)
+        if (left and top) or (right and bottom):
+            shape = Qt.SizeFDiagCursor
+        elif (right and top) or (left and bottom):
+            shape = Qt.SizeBDiagCursor
+        elif left or right:
+            shape = Qt.SizeHorCursor
+        else:
+            shape = Qt.SizeVerCursor
+        self.setCursor(shape)
+        self._edge_cursor_active = True
 
-    def _open_project(self, folder=""):
-        # QPushButton.clicked carries a checked bool.  The project-directory
-        # button passes that signal directly, so normalize it before joining
-        # the path; otherwise ``Path / False`` raises silently in the slot.
-        if isinstance(folder, bool):
-            folder = ""
-        project = self._require_project()
-        if not project: return
-        path = (self.controller.root / project / folder).resolve()
-        if not path.is_dir():
-            self.status.setText(f"目录不存在：{path}")
-            QMessageBox.warning(self, "打开目录失败", f"目录不存在：\n{path}")
+    def _resize_to(self, global_pos: QPoint) -> None:
+        if self._resize_edge is None or self._resize_start_geom is None:
             return
-        if QDesktopServices.openUrl(QUrl.fromLocalFile(str(path))):
-            self.status.setText(f"已打开：{path.name or path}")
-            return
-        self.status.setText(f"系统无法打开目录：{path}")
-        QMessageBox.warning(self, "打开目录失败", f"系统文件管理器未能打开：\n{path}")
+        delta = global_pos - self._resize_start_pos
+        geo = QRect(self._resize_start_geom)
+        min_w = max(self.minimumWidth(), 1)
+        min_h = max(self.minimumHeight(), 1)
+        if self._resize_edge & Qt.LeftEdge:
+            geo.setLeft(min(geo.left() + delta.x(), geo.right() - min_w + 1))
+        elif self._resize_edge & Qt.RightEdge:
+            geo.setRight(max(geo.right() + delta.x(), geo.left() + min_w - 1))
+        if self._resize_edge & Qt.TopEdge:
+            geo.setTop(min(geo.top() + delta.y(), geo.bottom() - min_h + 1))
+        elif self._resize_edge & Qt.BottomEdge:
+            geo.setBottom(max(geo.bottom() + delta.y(), geo.top() + min_h - 1))
+        self.setGeometry(geo)
 
-    def _browse_tools(self):
-        path = QFileDialog.getExistingDirectory(self, "选择 Windows 原生工具目录")
-        if path: self.tool_dir.setText(path)
+    def eventFilter(self, obj: QObject, event: QEvent) -> bool:
+        kind = event.type()
+        if kind in (QEvent.MouseMove, QEvent.MouseButtonPress, QEvent.MouseButtonRelease):
+            pos = event.globalPosition().toPoint()
+            if kind == QEvent.MouseMove and not event.buttons():
+                if not self.isMaximized():
+                    edge = self._edge_at(pos)
+                    if edge:
+                        self._set_edge_cursor(edge)
+                    elif self._edge_cursor_active:
+                        self.unsetCursor()
+                        self._edge_cursor_active = False
+            elif kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                edge = self._edge_at(pos) if not self.isMaximized() else Qt.Edges()
+                if edge:
+                    self._resize_edge = edge
+                    self._resize_start_geom = self.geometry()
+                    self._resize_start_pos = pos
+                    self._set_edge_cursor(edge)
+                    return True
+            elif kind == QEvent.MouseMove and self._resize_edge is not None and event.buttons() & Qt.LeftButton:
+                self._resize_to(pos)
+                return True
+            elif kind == QEvent.MouseButtonRelease and self._resize_edge is not None:
+                self._resize_edge = None
+                self._resize_start_geom = None
+                self._resize_start_pos = None
+                self.unsetCursor()
+                self._edge_cursor_active = False
+                return True
 
-    def _save_tools(self):
-        try: self.controller.configure_tools(self.tool_dir.text(), self.backend.currentText()); self.refresh_runtime(); self.status.setText("工具链配置已保存")
-        except Exception as e: QMessageBox.critical(self, "配置失败", str(e))
+        if obj is self.titlebar:
+            if kind == QEvent.MouseButtonDblClick:
+                self._toggle_maximize()
+                return True
+            if kind == QEvent.MouseButtonPress and event.button() == Qt.LeftButton:
+                self._drag_pos = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+                return False
+            if kind == QEvent.MouseMove and self._drag_pos is not None and event.buttons() & Qt.LeftButton:
+                if self.isMaximized():
+                    self.showNormal()
+                self.move(event.globalPosition().toPoint() - self._drag_pos)
+                return True
+            if kind == QEvent.MouseButtonRelease:
+                self._drag_pos = None
+        return super().eventFilter(obj, event)
 
-    def _bootstrap_tools(self):
-        self._thread_call(lambda: self.controller.bootstrap_tools(), "正在检查并下载缺失的 Windows 工具…")
 
-    def _copy_config(self, edit): QApplication.clipboard().setText(edit.toPlainText()); self.status.setText("MCP 连接配置已复制")
-
-    def closeEvent(self, event):
-        if self.process and self.process.poll() is None: self._cancel()
-        event.accept()
-
-
-def launch(root=None):
-    # Ask Qt to use the Windows desktop OpenGL backend where available.  Qt's
-    # backing store still falls back safely on machines without a usable GPU,
-    # while normal Windows installs get DWM-composited resize/redraw.
-    QApplication.setAttribute(Qt.ApplicationAttribute.AA_UseDesktopOpenGL)
+def launch(root=None) -> int:
     app = QApplication.instance() or QApplication(sys.argv)
-    app.setApplicationName("Android ROM Toolkit for Windows")
-    window = ArtWindow(ArtController(root or ROOT)); window.show(); return app.exec()
+    app.setStyle("Fusion")
+    app.setFont(QFont("Microsoft YaHei UI", 10))
+    win = ArtWindow(root)
+    win.show()
+    return app.exec()
 
 
-if __name__ == "__main__": launch()
+if __name__ == "__main__":
+    raise SystemExit(launch())
