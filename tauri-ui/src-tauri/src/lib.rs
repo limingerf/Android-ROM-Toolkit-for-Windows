@@ -305,6 +305,18 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), S
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn disable_webview_browser_ui(window: &tauri::WebviewWindow) {
+    let _ = window.with_webview(|webview| unsafe {
+        if let Ok(core) = webview.controller().CoreWebView2() {
+            if let Ok(settings) = core.Settings() {
+                let _ = settings.SetAreDefaultContextMenusEnabled(false);
+                let _ = settings.SetAreDevToolsEnabled(false);
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -317,6 +329,7 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
+                disable_webview_browser_ui(&window);
                 set_rounded_window_frame(&window);
                 center_main_window(&window);
             }
