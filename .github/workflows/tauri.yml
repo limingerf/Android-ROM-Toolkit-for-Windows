@@ -5,6 +5,7 @@ on:
     paths:
       - "tauri-ui/**"
       - "Scripts/tauri_bridge.py"
+      - "Scripts/tauri_bridge_entry.py"
       - "Scripts/main.py"
       - ".github/workflows/tauri.yml"
   workflow_dispatch:
@@ -24,8 +25,28 @@ jobs:
         with:
           node-version: "20"
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
+
+      - name: Bundle headless Python backend
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller requests rich protobuf mcp cryptography zstandard
+          $env:PYTHONUTF8 = "1"
+          python -m PyInstaller --noconfirm --clean --onefile --console --name art-bridge `
+            --paths . `
+            --exclude-module PySide6 --exclude-module PyQt5 --exclude-module PyQt6 `
+            --exclude-module tkinter --exclude-module matplotlib --exclude-module numpy `
+            --distpath .bridge-dist --workpath .bridge-build --specpath .bridge-build `
+            Scripts\tauri_bridge_entry.py
+          New-Item -ItemType Directory -Force tauri-ui\src-tauri\binaries | Out-Null
+          Copy-Item .bridge-dist\art-bridge.exe tauri-ui\src-tauri\binaries\art-bridge.exe -Force
 
       - name: Cache Rust build
         uses: swatinem/rust-cache@v2

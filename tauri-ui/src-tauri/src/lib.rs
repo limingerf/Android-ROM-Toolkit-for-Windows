@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -9,6 +10,13 @@ use tauri::{AppHandle, Emitter, Manager, State};
 use std::os::windows::process::CommandExt;
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// The headless Python backend is embedded into the Tauri executable by the
+/// release workflow.  Keeping it inside the app is what makes a single
+/// `android-rom-toolkit-tauri.exe` portable: there is no `art.exe` to find and
+/// no Python installation to configure.
+const EMBEDDED_BRIDGE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/art-bridge.exe"));
+const MIN_BRIDGE_BYTES: usize = 1_000_000;
 
 struct JobState {
     child: Mutex<Option<Child>>,
@@ -43,14 +51,67 @@ fn python_exe() -> String {
     std::env::var("ART_PYTHON").unwrap_or_else(|_| "python".to_string())
 }
 
-/// Build the bridge process.  Three layouts are supported:
+/// Return true when `path` is the running Tauri executable.  This prevents the
+/// old portable layout from launching itself when a user renames the UI exe to
+/// `art.exe`: the process would recurse until Windows runs out of handles and
+/// the window appears frozen.
+fn is_current_executable(path: &Path) -> bool {
+    let Ok(current) = std::env::current_exe() else {
+        return false;
+    };
+    match (path.canonicalize(), current.canonicalize()) {
+        (Ok(candidate), Ok(running)) => candidate == running,
+        _ => path == current,
+    }
+}
+
+/// Extract the embedded bridge once per app version and return its path.
+fn embedded_bridge_path() -> Option<PathBuf> {
+    if EMBEDDED_BRIDGE.len() < MIN_BRIDGE_BYTES {
+        return None;
+    }
+    let base = std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir);
+    let directory = base.join("AndroidRomToolkit").join("bridge");
+    fs::create_dir_all(&directory).ok()?;
+    let path = directory.join(format!(
+        "art-bridge-{}-{}-{}.exe",
+        env!("CARGO_PKG_VERSION"),
+        env!("ART_BRIDGE_HASH"),
+        EMBEDDED_BRIDGE.len()
+    ));
+    if let Ok(metadata) = fs::metadata(&path) {
+        if metadata.len() == EMBEDDED_BRIDGE.len() as u64 {
+            return Some(path);
+        }
+    }
+    let temporary = directory.join(format!("art-bridge-{}.tmp", std::process::id()));
+    fs::write(&temporary, EMBEDDED_BRIDGE).ok()?;
+    let _ = fs::remove_file(&path);
+    if fs::rename(&temporary, &path).is_err() {
+        let _ = fs::remove_file(&temporary);
+        return None;
+    }
+    Some(path)
+}
+
+/// Build the bridge process.  Four layouts are supported:
 /// 1. ART_BRIDGE_EXE explicitly points at art.exe or a compatible bridge host.
 /// 2. A source checkout has Scripts/tauri_bridge.py and runs it with Python.
-/// 3. A portable folder has art.exe beside the Tauri executable; call its
+/// 3. The release build embeds the headless bridge inside this executable.
+/// 4. A legacy portable folder has a separate art.exe beside the UI; call its
 ///    --bridge entry point so no Python installation is required.
 fn bridge_command(root: &Path) -> Result<Command, String> {
     let mut command;
     if let Ok(exe) = std::env::var("ART_BRIDGE_EXE") {
+        let exe = PathBuf::from(exe);
+        if is_current_executable(&exe) {
+            return Err("ART_BRIDGE_EXE 指向了 Tauri 主程序本身，而不是 Python 桥接。请指向 art.exe 或取消该变量。".to_string());
+        }
+        if !exe.is_file() {
+            return Err(format!("ART_BRIDGE_EXE 指定的文件不存在：{}", exe.display()));
+        }
         command = Command::new(exe);
         command.arg("--bridge").arg("--root").arg(root);
     } else {
@@ -58,6 +119,10 @@ fn bridge_command(root: &Path) -> Result<Command, String> {
         if bridge.is_file() {
             command = Command::new(python_exe());
             command.arg(bridge);
+            command.arg("--root").arg(root);
+        } else if let Some(embedded) = embedded_bridge_path() {
+            command = Command::new(embedded);
+            command.arg("--bridge").arg("--root").arg(root);
         } else {
             let art_exe = std::env::var("ART_EXE")
                 .map(PathBuf::from)
@@ -69,9 +134,15 @@ fn bridge_command(root: &Path) -> Result<Command, String> {
                 });
             if !art_exe.is_file() {
                 return Err(format!(
-                    "找不到 Python 桥接或 art.exe。请设置 ART_PYTHON/ART_BRIDGE_EXE，或把 art.exe 放在 {}",
+                    "此安装缺少内置 Python 后端，也找不到 art.exe。请使用完整发行包，或把 art.exe 放在 {}",
                     art_exe.display()
                 ));
+            }
+            if is_current_executable(&art_exe) {
+                return Err(
+                    "当前 art.exe 就是 Tauri 界面程序本身，不能作为 Python 后端启动。请恢复原版 art.exe，或使用内置后端的完整发行包。"
+                        .to_string(),
+                );
             }
             command = Command::new(art_exe);
             command.arg("--bridge").arg("--root").arg(root);
