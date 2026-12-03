@@ -22,6 +22,20 @@ struct JobState {
     child: Mutex<Option<Child>>,
 }
 
+fn looks_like_data_root(path: &Path) -> bool {
+    path.join("art-res").is_dir()
+        || fs::read_dir(path)
+            .map(|entries| {
+                entries.flatten().any(|entry| {
+                    entry
+                        .file_name()
+                        .to_string_lossy()
+                        .starts_with("DNA_")
+                })
+            })
+            .unwrap_or(false)
+}
+
 /// The directory that owns DNA_* projects and art-res.  ART_ROOT wins so the
 /// portable build can keep its data next to the executable while the source
 /// checkout still works from `tauri-ui` during development.
@@ -30,6 +44,18 @@ fn find_repo_root() -> PathBuf {
         let path = PathBuf::from(env_root);
         if path.is_dir() {
             return path;
+        }
+    }
+    let executable_dir = std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf));
+    // A portable drop-in has `art-res` and DNA projects beside the UI.  Check
+    // that before the process working directory, otherwise launching from a
+    // terminal that happens to sit in a source checkout silently uses the repo
+    // instead of the folder the user actually double-clicked.
+    if let Some(path) = &executable_dir {
+        if looks_like_data_root(path) {
+            return path.clone();
         }
     }
     let mut current = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
@@ -41,10 +67,7 @@ fn find_repo_root() -> PathBuf {
             break;
         }
     }
-    std::env::current_exe()
-        .ok()
-        .and_then(|path| path.parent().map(Path::to_path_buf))
-        .unwrap_or_else(|| PathBuf::from("."))
+    executable_dir.unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn python_exe() -> String {
@@ -150,6 +173,8 @@ fn bridge_command(root: &Path) -> Result<Command, String> {
     }
     command
         .env("ART_ROOT", root)
+        .env("PYTHONUTF8", "1")
+        .env("PYTHONIOENCODING", "utf-8")
         .current_dir(root)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
