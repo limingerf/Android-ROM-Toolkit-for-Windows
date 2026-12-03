@@ -20,15 +20,33 @@ from Scripts.Primary.Utils import (
 from Scripts.Primary.WorkSpace import LayoutError, ProjectLayout, partition_name
 
 def _emit(event, **payload):
-    sys.__stdout__.write(json.dumps({"event": event, **payload}, ensure_ascii=False) + "\n")
-    sys.__stdout__.flush()
+    # JSON events are consumed by Rust, not by a Windows console.  Keeping the
+    # payload ASCII-only means a GBK stdout can never fail on U+FFFD produced
+    # by a native tool's undecodable output; Rust turns the escapes back into
+    # Unicode before the UI sees them.
+    line = json.dumps({"event": event, **payload}, ensure_ascii=True) + "\n"
+    stream = sys.__stdout__ or sys.stdout
+    stream.write(line)
+    stream.flush()
+
+
+def _configure_stdio():
+    """Make the JSON pipe UTF-8 even when Python inherited a GBK console."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
 
 class _LogStream:
     def __init__(self):
         self.pending = ""
     def write(self, value):
         if isinstance(value, bytes):
-            value = value.decode("utf-8", "replace")
+            value = _decode_output(value)
         self.pending += value
         while "\n" in self.pending:
             line, self.pending = self.pending.split("\n", 1)
@@ -46,6 +64,15 @@ class _LogStream:
     @property
     def buffer(self):
         return self
+
+
+def _decode_output(value):
+    for encoding in ("utf-8", "gbk", "mbcs"):
+        try:
+            return value.decode(encoding)
+        except (LookupError, UnicodeDecodeError):
+            continue
+    return value.decode("utf-8", "replace")
 
 def _bind(layout, sparse=False, root=None):
     from Scripts.Primary.Utils import V
@@ -764,6 +791,7 @@ def _repack_super(controller, layout, stage, params):
             "format": "super", "super_type": super_type}
 
 def main():
+    _configure_stdio()
     log = _LogStream()
     try:
         request = json.loads(sys.stdin.readline())

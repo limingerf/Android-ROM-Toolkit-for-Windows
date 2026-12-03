@@ -147,13 +147,25 @@ def dispatch(controller: ArtController, action: str, params: dict):
             sys.stdout.write(line)
             sys.stdout.flush()
         code = proc.wait()
-        sys.stdout.write(json.dumps({"event": "finished", "code": code}, ensure_ascii=False) + "\n")
+        sys.stdout.write(json.dumps({"event": "finished", "code": code}, ensure_ascii=True) + "\n")
         sys.stdout.flush()
         return None
     raise ValueError(f"Unknown action: {action}")
 
 
+def _configure_stdio():
+    """Keep the JSON pipe UTF-8 even when launched from a GBK console."""
+    for stream in (sys.stdin, sys.stdout, sys.stderr, sys.__stdout__, sys.__stderr__):
+        if stream is None or not hasattr(stream, "reconfigure"):
+            continue
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _configure_stdio()
     args = list(sys.argv[1:] if argv is None else argv)
     if args and args[0] == "--root" and len(args) > 1:
         os.environ["ART_ROOT"] = args[1]
@@ -166,15 +178,15 @@ def main(argv: list[str] | None = None) -> int:
     try:
         result = dispatch(controller, action, params)
         if action != "run_job_stream":
-            sys.stdout.write(json.dumps({"ok": True, "data": result}, ensure_ascii=False))
+            sys.stdout.write(json.dumps({"ok": True, "data": result}, ensure_ascii=True))
             sys.stdout.flush()
         return 0
     except Exception as exc:
         if action == "run_job_stream":
-            sys.stdout.write(json.dumps({"event": "error", "message": str(exc)}, ensure_ascii=False) + "\n")
-            sys.stdout.write(json.dumps({"event": "finished", "code": 1}, ensure_ascii=False) + "\n")
+            sys.stdout.write(json.dumps({"event": "error", "message": str(exc)}, ensure_ascii=True) + "\n")
+            sys.stdout.write(json.dumps({"event": "finished", "code": 1}, ensure_ascii=True) + "\n")
         else:
-            sys.stdout.write(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+            sys.stdout.write(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=True))
         sys.stdout.flush()
         return 1
 

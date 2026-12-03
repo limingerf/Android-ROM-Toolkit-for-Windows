@@ -677,6 +677,7 @@ class ArtController:
     def start_job(self, request: dict):
         env = os.environ.copy()
         env["PYTHONUTF8"] = "1"
+        env["PYTHONIOENCODING"] = "utf-8"
         env["ART_BACKEND"] = request.get("backend", detect_toolchain(request["root"]).mode)
         process = subprocess.Popen(worker_command(), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.STDOUT, encoding="utf-8", errors="replace",
