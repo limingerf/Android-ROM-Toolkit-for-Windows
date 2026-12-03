@@ -1,0 +1,223 @@
+use serde_json::{json, Value};
+use std::io::{BufRead, BufReader, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
+use std::sync::Mutex;
+use tauri::{AppHandle, Emitter, Manager, State};
+
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
+#[cfg(target_os = "windows")]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+struct JobState {
+    child: Mutex<Option<Child>>,
+}
+
+/// The directory that owns DNA_* projects and art-res.  ART_ROOT wins so the
+/// portable build can keep its data next to the executable while the source
+/// checkout still works from `tauri-ui` during development.
+fn find_repo_root() -> PathBuf {
+    if let Ok(env_root) = std::env::var("ART_ROOT") {
+        let path = PathBuf::from(env_root);
+        if path.is_dir() {
+            return path;
+        }
+    }
+    let mut current = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+    for _ in 0..6 {
+        if current.join("Scripts").join("tauri_bridge.py").exists() {
+            return current;
+        }
+        if !current.pop() {
+            break;
+        }
+    }
+    std::env::current_exe()
+        .ok()
+        .and_then(|path| path.parent().map(Path::to_path_buf))
+        .unwrap_or_else(|| PathBuf::from("."))
+}
+
+fn python_exe() -> String {
+    std::env::var("ART_PYTHON").unwrap_or_else(|_| "python".to_string())
+}
+
+/// Build the bridge process.  Three layouts are supported:
+/// 1. ART_BRIDGE_EXE explicitly points at art.exe or a compatible bridge host.
+/// 2. A source checkout has Scripts/tauri_bridge.py and runs it with Python.
+/// 3. A portable folder has art.exe beside the Tauri executable; call its
+///    --bridge entry point so no Python installation is required.
+fn bridge_command(root: &Path) -> Result<Command, String> {
+    let mut command;
+    if let Ok(exe) = std::env::var("ART_BRIDGE_EXE") {
+        command = Command::new(exe);
+        command.arg("--bridge").arg("--root").arg(root);
+    } else {
+        let bridge = root.join("Scripts").join("tauri_bridge.py");
+        if bridge.is_file() {
+            command = Command::new(python_exe());
+            command.arg(bridge);
+        } else {
+            let art_exe = std::env::var("ART_EXE")
+                .map(PathBuf::from)
+                .unwrap_or_else(|_| {
+                    std::env::current_exe()
+                        .ok()
+                        .and_then(|path| path.parent().map(|parent| parent.join("art.exe")))
+                        .unwrap_or_else(|| PathBuf::from("art.exe"))
+                });
+            if !art_exe.is_file() {
+                return Err(format!(
+                    "找不到 Python 桥接或 art.exe。请设置 ART_PYTHON/ART_BRIDGE_EXE，或把 art.exe 放在 {}",
+                    art_exe.display()
+                ));
+            }
+            command = Command::new(art_exe);
+            command.arg("--bridge").arg("--root").arg(root);
+        }
+    }
+    command
+        .env("ART_ROOT", root)
+        .current_dir(root)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+
+    #[cfg(target_os = "windows")]
+    command.creation_flags(CREATE_NO_WINDOW);
+
+    Ok(command)
+}
+
+#[tauri::command]
+fn art_call(action: String, params: Value) -> Result<Value, String> {
+    let root = find_repo_root();
+    let mut cmd = bridge_command(&root)?;
+    let mut child = cmd.spawn().map_err(|e| format!("无法启动 Python 桥接: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let req = json!({ "action": action, "params": params }).to_string();
+        stdin.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    let parsed: Value = serde_json::from_str(&stdout)
+        .map_err(|e| format!("解析 Python 返回失败: {e} | {stdout}"))?;
+    if parsed.get("ok").and_then(|v| v.as_bool()).unwrap_or(false) {
+        Ok(parsed.get("data").cloned().unwrap_or(Value::Null))
+    } else {
+        Err(parsed
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("未知错误")
+            .to_string())
+    }
+}
+
+#[tauri::command]
+fn start_job(
+    app: AppHandle,
+    state: State<'_, JobState>,
+    operation: String,
+    job_params: Value,
+) -> Result<(), String> {
+    {
+        let guard = state.child.lock().map_err(|e| e.to_string())?;
+        if guard.is_some() {
+            return Err("已有后台任务正在运行，请等待完成或先取消".to_string());
+        }
+    }
+
+    let root = find_repo_root();
+    let mut cmd = bridge_command(&root)?;
+    let mut child = cmd.spawn().map_err(|e| format!("启动后台任务失败: {e}"))?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let req = json!({
+            "action": "run_job_stream",
+            "params": { "operation": operation, "job_params": job_params }
+        })
+        .to_string();
+        stdin.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
+    }
+
+    let stdout = child.stdout.take().ok_or("无法读取任务输出流")?;
+    {
+        let mut guard = state.child.lock().map_err(|e| e.to_string())?;
+        *guard = Some(child);
+    }
+
+    std::thread::spawn(move || {
+        let reader = BufReader::new(stdout);
+        for line in reader.lines().map_while(Result::ok) {
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let ev: Value = serde_json::from_str(trimmed)
+                .unwrap_or_else(|_| json!({ "event": "log", "message": trimmed }));
+            let _ = app.emit("art-event", ev);
+        }
+        if let Some(st) = app.try_state::<JobState>() {
+            if let Ok(mut guard) = st.child.lock() {
+                if let Some(mut c) = guard.take() {
+                    let _ = c.wait();
+                }
+            }
+        }
+    });
+
+    Ok(())
+}
+
+#[tauri::command]
+fn cancel_job(state: State<'_, JobState>) -> Result<(), String> {
+    let mut guard = state.child.lock().map_err(|e| e.to_string())?;
+    if let Some(mut child) = guard.take() {
+        let _ = child.kill();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn open_local_path(path: String) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("explorer")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Command::new("xdg-open")
+            .arg(&path)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(JobState {
+            child: Mutex::new(None),
+        })
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_opener::init())
+        .setup(|app| {
+            #[cfg(target_os = "windows")]
+            if let Some(window) = app.get_webview_window("main") {
+                let _ = window_vibrancy::apply_acrylic(&window, Some((18, 24, 38, 120)));
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            art_call,
+            start_job,
+            cancel_job,
+            open_local_path
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running A.R.T Tauri application");
+}

@@ -1,0 +1,48 @@
+name: Build A.R.T Tauri UI
+
+on:
+  push:
+    paths:
+      - "tauri-ui/**"
+      - "Scripts/tauri_bridge.py"
+      - "Scripts/main.py"
+      - ".github/workflows/tauri.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "tauri-ui/src-tauri -> target"
+
+      - name: Install Tauri CLI
+        working-directory: tauri-ui
+        run: npm install
+
+      - name: Build desktop executable
+        working-directory: tauri-ui
+        run: npm run tauri -- build --no-bundle
+
+      - name: Upload executable
+        uses: actions/upload-artifact@v4
+        with:
+          name: art-tauri-windows
+          path: tauri-ui/src-tauri/target/release/*.exe
+          if-no-files-found: error

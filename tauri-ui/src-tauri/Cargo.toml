@@ -1,0 +1,22 @@
+[package]
+name = "android-rom-toolkit-tauri"
+version = "1.2.12"
+description = "Android ROM Toolkit (A.R.T) Liquid Glass Desktop UI"
+edition = "2021"
+
+[lib]
+name = "art_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["macos-private-api"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+window-vibrancy = "0.5"

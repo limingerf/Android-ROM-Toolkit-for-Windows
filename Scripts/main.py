@@ -158,13 +158,18 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(add_help=True)
     parser.add_argument('--gui', action='store_true', help='启动桌面图形界面')
     parser.add_argument('--mcp', action='store_true', help='以 MCP stdio 服务运行')
+    parser.add_argument('--bridge', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--worker', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--root', type=Path, help='工程根目录，默认应用目录')
     args, _unknown = parser.parse_known_args()
     # A Windows frozen build is the desktop application.  Keep the source
     # checkout's historical no-argument CLI behavior unchanged.
-    if getattr(sys, "frozen", False) and not any((args.gui, args.mcp, args.worker)):
+    if getattr(sys, "frozen", False) and not any((args.gui, args.mcp, args.bridge, args.worker)):
         args.gui = True
+    if args.bridge:
+        from Scripts.tauri_bridge import main as bridge_main
+        bridge_args = ["--root", str(args.root)] if args.root else []
+        raise SystemExit(bridge_main(bridge_args))
     if args.worker:
         from Scripts.worker import main as worker_main
         worker_main()
