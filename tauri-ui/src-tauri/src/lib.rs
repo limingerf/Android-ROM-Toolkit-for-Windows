@@ -198,7 +198,7 @@ fn open_local_path(path: String) -> Result<(), String> {
 }
 
 #[cfg(target_os = "windows")]
-fn set_square_window_frame(window: &tauri::WebviewWindow) {
+fn set_rounded_window_frame(window: &tauri::WebviewWindow) {
     use std::ffi::c_void;
 
     #[link(name = "dwmapi")]
@@ -213,7 +213,7 @@ fn set_square_window_frame(window: &tauri::WebviewWindow) {
 
     if let Ok(hwnd) = window.hwnd() {
         let hwnd = hwnd.0 as *mut c_void;
-        let corner_preference: i32 = 1; // DWMWCP_DONOTROUND
+        let corner_preference: i32 = 2; // DWMWCP_ROUND
         let border_color: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
         unsafe {
             let _ = DwmSetWindowAttribute(
@@ -242,7 +242,7 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), S
             (255, 255, 255, 42)
         };
         window_vibrancy::apply_acrylic(&window, Some(tint)).map_err(|e| e.to_string())?;
-        set_square_window_frame(&window);
+        set_rounded_window_frame(&window);
     }
     Ok(())
 }
@@ -259,7 +259,7 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
-                set_square_window_frame(&window);
+                set_rounded_window_frame(&window);
             }
             Ok(())
         })

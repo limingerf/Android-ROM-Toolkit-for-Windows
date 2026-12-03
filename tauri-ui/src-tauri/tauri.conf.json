@@ -19,7 +19,7 @@
         "decorations": false,
         "transparent": true,
         "shadow": false,
-        "backgroundColor": "#eef7ff",
+        "backgroundColor": [0, 0, 0, 0],
         "browserAcceleratorKeys": false,
         "zoomHotkeysEnabled": false,
         "center": true
