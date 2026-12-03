@@ -72,8 +72,6 @@
     #app-window > header {
       background: rgba(255, 255, 255, 0.10);
       border-bottom-color: rgba(255, 255, 255, 0.28);
-      backdrop-filter: blur(18px) saturate(150%);
-      -webkit-backdrop-filter: blur(18px) saturate(150%);
     }
     .dark #app-window > header {
       background: rgba(10, 16, 28, 0.10);
@@ -105,8 +103,7 @@
        The window is already painted with an opaque pastel gradient, so
        backdrop-filter was only re-blurring that gradient.  On WebView2 a
        blur layer per pill/card made every resize recomposite the full window;
-       keeping one blur on the titlebar preserves the glass edge without the
-       resize cost. */
+       translucent fills keep the visual language without the resize cost. */
     .glass-shell {
       background: rgba(255, 255, 255, 0.46);
       border: 1px solid rgba(255, 255, 255, 0.68);

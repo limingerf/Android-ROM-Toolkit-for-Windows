@@ -17,9 +17,9 @@
         "minWidth": 900,
         "minHeight": 560,
         "decorations": false,
-        "transparent": true,
+        "transparent": false,
         "shadow": false,
-        "backgroundColor": [0, 0, 0, 0],
+        "backgroundColor": [238, 247, 255, 255],
         "browserAcceleratorKeys": false,
         "zoomHotkeysEnabled": false,
         "center": false
@@ -41,3 +41,4 @@
     ]
   }
 }
+
