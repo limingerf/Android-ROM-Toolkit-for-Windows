@@ -234,11 +234,59 @@ fn set_rounded_window_frame(window: &tauri::WebviewWindow) {
 
 #[cfg(target_os = "windows")]
 fn center_main_window(window: &tauri::WebviewWindow) {
-    if let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
-        let screen = monitor.size();
-        let x = screen.width.saturating_sub(size.width) / 2;
-        let y = screen.height.saturating_sub(size.height) / 2;
-        let _ = window.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+        fn GetSystemMetrics(index: i32) -> i32;
+        fn SetWindowPos(
+            hwnd: *mut c_void,
+            insert_after: *mut c_void,
+            x: i32,
+            y: i32,
+            cx: i32,
+            cy: i32,
+            flags: u32,
+        ) -> i32;
+    }
+
+    const SM_CXSCREEN: i32 = 0;
+    const SM_CYSCREEN: i32 = 1;
+    const SWP_NOSIZE: u32 = 0x0001;
+    const SWP_NOZORDER: u32 = 0x0004;
+    const SWP_NOACTIVATE: u32 = 0x0010;
+
+    if let Ok(hwnd) = window.hwnd() {
+        let hwnd = hwnd.0 as *mut c_void;
+        unsafe {
+            let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+            if GetWindowRect(hwnd, &mut rect) != 0 {
+                let width = rect.right - rect.left;
+                let height = rect.bottom - rect.top;
+                let screen_width = GetSystemMetrics(SM_CXSCREEN);
+                let screen_height = GetSystemMetrics(SM_CYSCREEN);
+                let x = (screen_width - width) / 2;
+                let y = (screen_height - height) / 2;
+                let _ = SetWindowPos(
+                    hwnd,
+                    std::ptr::null_mut(),
+                    x,
+                    y,
+                    0,
+                    0,
+                    SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+            }
+        }
     }
 }
 
