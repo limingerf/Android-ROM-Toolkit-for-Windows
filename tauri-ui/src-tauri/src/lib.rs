@@ -232,6 +232,16 @@ fn set_rounded_window_frame(window: &tauri::WebviewWindow) {
     }
 }
 
+#[cfg(target_os = "windows")]
+fn center_main_window(window: &tauri::WebviewWindow) {
+    if let (Ok(Some(monitor)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
+        let screen = monitor.size();
+        let x = screen.width.saturating_sub(size.width) / 2;
+        let y = screen.height.saturating_sub(size.height) / 2;
+        let _ = window.set_position(tauri::PhysicalPosition::new(x as i32, y as i32));
+    }
+}
+
 #[tauri::command]
 fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -260,6 +270,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
                 set_rounded_window_frame(&window);
+                center_main_window(&window);
             }
             Ok(())
         })
