@@ -197,6 +197,41 @@ fn open_local_path(path: String) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "windows")]
+fn set_square_window_frame(window: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+
+    #[link(name = "dwmapi")]
+    extern "system" {
+        fn DwmSetWindowAttribute(
+            hwnd: *mut c_void,
+            attribute: u32,
+            value: *const c_void,
+            size: u32,
+        ) -> i32;
+    }
+
+    if let Ok(hwnd) = window.hwnd() {
+        let hwnd = hwnd.0 as *mut c_void;
+        let corner_preference: i32 = 1; // DWMWCP_DONOTROUND
+        let border_color: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+        unsafe {
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                33, // DWMWA_WINDOW_CORNER_PREFERENCE
+                &corner_preference as *const _ as *const c_void,
+                std::mem::size_of::<i32>() as u32,
+            );
+            let _ = DwmSetWindowAttribute(
+                hwnd,
+                34, // DWMWA_BORDER_COLOR
+                &border_color as *const _ as *const c_void,
+                std::mem::size_of::<u32>() as u32,
+            );
+        }
+    }
+}
+
 #[tauri::command]
 fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
     #[cfg(target_os = "windows")]
@@ -207,6 +242,7 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), S
             (255, 255, 255, 42)
         };
         window_vibrancy::apply_acrylic(&window, Some(tint)).map_err(|e| e.to_string())?;
+        set_square_window_frame(&window);
     }
     Ok(())
 }
@@ -223,6 +259,7 @@ pub fn run() {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
                 let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
+                set_square_window_frame(&window);
             }
             Ok(())
         })

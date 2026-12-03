@@ -27,7 +27,7 @@
       padding: 0;
       overflow: hidden;
       overscroll-behavior: none;
-      background: transparent !important;
+      background: #eef7ff;
     }
     * {
       box-sizing: border-box;
@@ -41,8 +41,7 @@
       touch-action: manipulation;
     }
 
-    /* The native Win11 acrylic is the only backdrop.  Do not paint an opaque
-       wallpaper here or the desktop/acrylic is hidden behind a flat rectangle. */
+    /* Full-bleed pastel canvas. No outer card, border or rounded frame. */
     #page-container, .overflow-auto, .overflow-y-auto {
       overscroll-behavior: contain;
       -webkit-overflow-scrolling: touch;
@@ -51,47 +50,35 @@
       touch-action: pan-y;
     }
     #app-window > header {
-      background: rgba(255, 255, 255, 0.32);
+      background: rgba(255, 255, 255, 0.10);
+      border-bottom-color: rgba(255, 255, 255, 0.28);
       backdrop-filter: blur(18px) saturate(150%);
       -webkit-backdrop-filter: blur(18px) saturate(150%);
     }
     .dark #app-window > header {
-      background: rgba(10, 16, 28, 0.18);
-    }
-    .app-shell::before {
-      content: "";
-      position: absolute;
-      inset: -10%;
-      pointer-events: none;
-      z-index: 0;
-      background:
-        radial-gradient(620px 520px at 14% 18%, rgba(56, 189, 248, 0.62), transparent 65%),
-        radial-gradient(700px 560px at 86% 12%, rgba(167, 139, 250, 0.52), transparent 65%),
-        radial-gradient(760px 620px at 78% 92%, rgba(45, 212, 191, 0.48), transparent 68%),
-        radial-gradient(620px 520px at 8% 88%, rgba(59, 130, 246, 0.42), transparent 66%);
-      filter: blur(58px) saturate(150%);
-      opacity: 0.62;
-    }
-    .dark .app-shell::before {
-      background:
-        radial-gradient(620px 520px at 14% 18%, rgba(37, 99, 235, 0.55), transparent 66%),
-        radial-gradient(700px 560px at 86% 12%, rgba(124, 58, 237, 0.46), transparent 66%),
-        radial-gradient(760px 620px at 78% 92%, rgba(13, 148, 136, 0.42), transparent 68%),
-        radial-gradient(620px 520px at 8% 88%, rgba(14, 165, 233, 0.38), transparent 66%);
-      opacity: 0.55;
-    }
-    #app-window > * {
-      position: relative;
-      z-index: 1;
+      background: rgba(10, 16, 28, 0.10);
+      border-bottom-color: rgba(255, 255, 255, 0.08);
     }
     .app-shell {
-      background: transparent;
+      background:
+        radial-gradient(900px 560px at 6% 0%, rgba(147, 197, 253, 0.55), transparent 60%),
+        radial-gradient(900px 620px at 96% 0%, rgba(196, 181, 253, 0.55), transparent 62%),
+        radial-gradient(900px 640px at 90% 100%, rgba(167, 243, 208, 0.55), transparent 65%),
+        radial-gradient(900px 600px at 4% 100%, rgba(125, 211, 252, 0.50), transparent 65%),
+        linear-gradient(135deg, #eef7ff 0%, #f2efff 48%, #ecfbf5 100%);
       border: 0;
-      border-radius: 18px;
+      border-radius: 0;
       overflow: hidden;
       box-shadow: none;
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
+    }
+    .dark .app-shell {
+      background:
+        radial-gradient(900px 560px at 6% 0%, rgba(37, 99, 235, 0.32), transparent 62%),
+        radial-gradient(900px 620px at 96% 0%, rgba(124, 58, 237, 0.28), transparent 62%),
+        radial-gradient(900px 640px at 90% 100%, rgba(13, 148, 136, 0.24), transparent 65%),
+        linear-gradient(135deg, #0b1220 0%, #131a2b 52%, #0b1a1c 100%);
     }
 
     /* Liquid Glass Surfaces */
@@ -1540,4 +1527,5 @@ Flags:                    0</pre>
   <script src="app.js"></script>
 </body>
 </html>
+
 
