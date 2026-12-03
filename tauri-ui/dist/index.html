@@ -118,6 +118,11 @@
         inset 0 1px 0 rgba(255, 255, 255, 0.12);
     }
 
+    .project-card-current {
+      outline: 2px solid rgba(59, 130, 246, 0.68);
+      outline-offset: -2px;
+    }
+
     .glass-pill {
       background: rgba(255, 255, 255, 0.62);
       backdrop-filter: blur(16px) saturate(180%);
@@ -1114,7 +1119,7 @@ Flags:                    0</pre>
       const grid = document.getElementById('project-grid');
       grid.innerHTML = filtered.map(p => {        const isCurrent = p.name === state.currentProject;
         return `
-          <div class="glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3 ${isCurrent ? 'ring-2 ring-blue-500/60' : ''} hover:scale-[1.01] transition">
+          <div class="glass-panel rounded-2xl p-4 flex flex-col justify-between gap-3 ${isCurrent ? 'project-card-current' : ''} hover:scale-[1.01] transition">
             <div class="flex items-start justify-between gap-2">
               <div class="min-w-0">
                 <div class="flex items-center gap-2">
