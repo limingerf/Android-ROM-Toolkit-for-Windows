@@ -135,6 +135,17 @@ def image_label(name: str, fmt: str | None) -> str:
     return f"{name}（{format_text(fmt)}）"
 
 
+STATE_NAMES = {
+    "new": "可用", "incomplete": "未初始化", "unsupported": "旧版布局",
+    "invalid": "无效", "empty": "空工程",
+}
+
+
+def state_text(state: str | None) -> str:
+    value = str(state or "")
+    return STATE_NAMES.get(value, value or "-")
+
+
 def _add_soft_shadow(widget: QWidget, blur: int = 24, y_offset: int = 6, alpha: int = 30) -> None:
     eff = QGraphicsDropShadowEffect(widget)
     eff.setBlurRadius(blur)
@@ -1017,6 +1028,7 @@ class ArtWindow(QMainWindow):
         self.project_combo.setMinimumWidth(180)
         self.project_combo.currentTextChanged.connect(self._on_project_changed)
         btn_quick_new = QPushButton("+")
+        btn_quick_new.setObjectName("primary")
         btn_quick_new.setFixedSize(26, 26)
         btn_quick_new.setStyleSheet("padding: 0px; font-size: 16px; font-weight: 600;")
         btn_quick_new.setToolTip("新建工程")
@@ -1929,7 +1941,7 @@ class ArtWindow(QMainWindow):
             r = self.project_table.rowCount()
             self.project_table.insertRow(r)
             self.project_table.setItem(r, 0, QTableWidgetItem(str(p.get("name", ""))))
-            self.project_table.setItem(r, 1, QTableWidgetItem(str(p.get("state", ""))))
+            self.project_table.setItem(r, 1, QTableWidgetItem(state_text(p.get("state"))))
             self.project_table.setItem(r, 2, QTableWidgetItem(str(p.get("input_count", 0))))
             self.project_table.setItem(r, 3, QTableWidgetItem(str(p.get("output_count", 0))))
         self._filter_projects(self.proj_search.text())
