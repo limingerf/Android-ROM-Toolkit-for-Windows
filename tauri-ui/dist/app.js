@@ -15,10 +15,9 @@
   const dialog = tauri && tauri.dialog ? tauri.dialog : null;
   const isTauri = typeof invoke === 'function';
 
-  // Resizing a transparent WebView2 window is much cheaper once the remaining
-  // titlebar backdrop blur and CSS transitions are suspended for the duration
-  // of the drag.  Restore them shortly after the last resize event so the
-  // resting Liquid Glass look is unchanged.
+  // Keep the DOM resize handler as the single source of truth.  Tauri also
+  // emits an onResized IPC event; subscribing to both made every frame of a
+  // drag cross the IPC bridge twice, which is noticeable at 165 Hz.
   let resizeSettleTimer = 0;
   const markWindowResizing = () => {
     document.documentElement.classList.add('art-resizing');
@@ -28,9 +27,6 @@
     }, 180);
   };
   window.addEventListener('resize', markWindowResizing, { passive: true });
-  if (appWindow && typeof appWindow.onResized === 'function') {
-    Promise.resolve(appWindow.onResized(markWindowResizing)).catch(() => {});
-  }
 
   const STATE_NAMES = {
     new: '可用',
