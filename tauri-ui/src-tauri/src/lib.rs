@@ -387,6 +387,80 @@ fn center_main_window(window: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
+fn window_metrics(window: tauri::WebviewWindow) -> Result<Value, String> {
+    let scale = window.scale_factor().map_err(|e| e.to_string())?;
+    let inner = window.inner_size().map_err(|e| e.to_string())?;
+    let outer = window.outer_position().map_err(|e| e.to_string())?;
+    Ok(json!({
+        "scale_factor": scale,
+        "width": inner.width as f64 / scale,
+        "height": inner.height as f64 / scale,
+        "x": outer.x as f64 / scale,
+        "y": outer.y as f64 / scale
+    }))
+}
+
+#[cfg(target_os = "windows")]
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    DestroyWindow, FindWindowExW, SetWindowPos, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
+    SWP_NOZORDER,
+};
+
+/// Resize the window from the DOM resize handles.  Calling this directly is
+/// deliberately kept out of Tauri's native undecorated-resize loop: that loop
+/// waits for WebView2's synchronous `put_Bounds`, which is what makes the
+/// window edge fall behind the cursor.
+#[tauri::command]
+fn resize_window(
+    window: tauri::WebviewWindow,
+    width: f64,
+    height: f64,
+    x: Option<f64>,
+    y: Option<f64>,
+) -> Result<(), String> {
+    let width = width.max(320.0);
+    let height = height.max(240.0);
+    #[cfg(target_os = "windows")]
+    {
+        let scale = window.scale_factor().map_err(|e| e.to_string())?;
+        let hwnd = window.hwnd().map_err(|e| e.to_string())?;
+        let mut flags = SWP_ASYNCWINDOWPOS | SWP_NOZORDER | SWP_NOACTIVATE;
+        let (px, py) = match (x, y) {
+            (Some(x), Some(y)) => (((x * scale).round()) as i32, ((y * scale).round()) as i32),
+            _ => {
+                flags |= SWP_NOMOVE;
+                (0, 0)
+            }
+        };
+        let w = ((width * scale).round()) as i32;
+        let h = ((height * scale).round()) as i32;
+        unsafe {
+            SetWindowPos(
+                hwnd.0 as windows_sys::Win32::Foundation::HWND,
+                std::ptr::null_mut(),
+                px,
+                py,
+                w,
+                h,
+                flags,
+            );
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        if let (Some(x), Some(y)) = (x, y) {
+            window
+                .set_position(tauri::LogicalPosition::new(x, y))
+                .map_err(|e| e.to_string())?;
+        }
+        window
+            .set_size(tauri::LogicalSize::new(width, height))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn set_window_theme(_window: tauri::WebviewWindow, _theme: String) -> Result<(), String> {
     // The app paints an opaque full-bleed gradient, so DWM acrylic was never
     // visible.  Keeping it enabled made every window resize recomposite a
@@ -411,6 +485,28 @@ fn disable_webview_browser_ui(window: &tauri::WebviewWindow) {
     });
 }
 
+/// Tauri creates a `TAURI_DRAG_RESIZE_BORDERS` child for undecorated windows.
+/// That child starts the native modal sizing loop, which blocks on WebView2's
+/// `put_Bounds` and makes the frame lag behind the cursor.  The DOM resize
+/// handles in the frontend replace it, so remove the native helper.
+#[cfg(target_os = "windows")]
+fn remove_native_resize_helper(window: &tauri::WebviewWindow) {
+    let Ok(hwnd) = window.hwnd() else { return };
+    let class: Vec<u16> = "TAURI_DRAG_RESIZE_BORDERS\0".encode_utf16().collect();
+    let name: Vec<u16> = "TAURI_DRAG_RESIZE_WINDOW\0".encode_utf16().collect();
+    unsafe {
+        let child = FindWindowExW(
+            hwnd.0 as windows_sys::Win32::Foundation::HWND,
+            std::ptr::null_mut(),
+            class.as_ptr(),
+            name.as_ptr(),
+        );
+        if !child.is_null() {
+            DestroyWindow(child);
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -424,6 +520,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 disable_webview_browser_ui(&window);
                 set_rounded_window_frame(&window);
+                remove_native_resize_helper(&window);
                 center_main_window(&window);
 
                 let center_window = window.clone();
@@ -439,6 +536,8 @@ pub fn run() {
             start_job,
             cancel_job,
             open_local_path,
+            window_metrics,
+            resize_window,
             set_window_theme
         ])
         .run(tauri::generate_context!())

@@ -190,9 +190,50 @@
     ::-webkit-scrollbar-track { background: transparent; }
     ::-webkit-scrollbar-thumb { background: rgba(100, 116, 139, 0.3); border-radius: 9999px; }
     ::-webkit-scrollbar-thumb:hover { background: rgba(100, 116, 139, 0.55); }
+
+    /* Manual window-edge resizing.
+       Tauri's native undecorated resize loop blocks on WebView2's synchronous
+       put_Bounds(), so the frame stops tracking the cursor during a drag.
+       These handles are real DOM elements and drive setSize() from pointer
+       events instead, which keeps the resize out of the modal loop. */
+    #art-resize-layer {
+      position: fixed;
+      inset: 0;
+      z-index: 2147483647;
+      pointer-events: none;
+    }
+    .art-resize-handle {
+      position: absolute;
+      pointer-events: auto;
+      touch-action: none;
+      user-select: none;
+    }
+    .art-resize-handle[data-resize="n"] { top: 0; left: 10px; right: 10px; height: 5px; cursor: n-resize; }
+    .art-resize-handle[data-resize="s"] { bottom: 0; left: 10px; right: 10px; height: 5px; cursor: s-resize; }
+    .art-resize-handle[data-resize="w"] { top: 10px; bottom: 10px; left: 0; width: 5px; cursor: w-resize; }
+    .art-resize-handle[data-resize="e"] { top: 10px; bottom: 10px; right: 0; width: 5px; cursor: e-resize; }
+    .art-resize-handle[data-resize="nw"] { top: 0; left: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+    .art-resize-handle[data-resize="ne"] { top: 0; right: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+    .art-resize-handle[data-resize="sw"] { bottom: 0; left: 0; width: 10px; height: 10px; cursor: nesw-resize; }
+    .art-resize-handle[data-resize="se"] { bottom: 0; right: 0; width: 10px; height: 10px; cursor: nwse-resize; }
+    html.art-manual-resizing,
+    html.art-manual-resizing * { cursor: inherit !important; }
   </style>
 </head>
 <body class="text-slate-900 dark:text-slate-100 h-screen w-screen overflow-hidden flex flex-col transition-colors duration-300">
+
+  <!-- Real DOM resize handles so the window frame can follow the pointer
+       without entering Tauri's blocking native resize loop. -->
+  <div id="art-resize-layer" aria-hidden="true">
+    <div class="art-resize-handle" data-resize="n"></div>
+    <div class="art-resize-handle" data-resize="s"></div>
+    <div class="art-resize-handle" data-resize="w"></div>
+    <div class="art-resize-handle" data-resize="e"></div>
+    <div class="art-resize-handle" data-resize="nw"></div>
+    <div class="art-resize-handle" data-resize="ne"></div>
+    <div class="art-resize-handle" data-resize="sw"></div>
+    <div class="art-resize-handle" data-resize="se"></div>
+  </div>
 
   <!-- Floating Liquid Glass Window -->
   <div id="app-window" class="app-shell w-full h-screen min-h-0 flex flex-col overflow-hidden">

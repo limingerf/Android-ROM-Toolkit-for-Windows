@@ -28,6 +28,121 @@
   };
   window.addEventListener('resize', markWindowResizing, { passive: true });
 
+  // Tauri's undecorated resize helper runs inside the native modal sizing
+  // loop.  WebView2's synchronous put_Bounds() then blocks that loop, so the
+  // frame lags behind the cursor.  These DOM handles resize from pointer
+  // events instead; the native border is disabled in tauri.conf.json.
+  function setupManualWindowResize() {
+    if (!appWindow || !tauri || !tauri.window) return;
+    const layer = document.getElementById('art-resize-layer');
+    if (!layer) return;
+    const MIN_W = 900;
+    const MIN_H = 560;
+    let active = null;
+    const handles = Array.from(layer.querySelectorAll('[data-resize]'));
+
+    handles.forEach((handle) => {
+      handle.addEventListener('pointerdown', async (event) => {
+        if (event.button !== 0 || active) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const dir = handle.dataset.resize || '';
+        let metrics = null;
+        try {
+          metrics = await invoke('window_metrics');
+        } catch (error) {
+          return;
+        }
+        const start = {
+          id: event.pointerId,
+          sx: event.screenX,
+          sy: event.screenY,
+          w: metrics.width,
+          h: metrics.height,
+          x: metrics.x,
+          y: metrics.y
+        };
+        active = start;
+        document.documentElement.classList.add('art-manual-resizing');
+        try { handle.setPointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+
+        let frame = 0;
+        let busy = false;
+        let latest = null;
+
+        const compute = (ev) => {
+          const dx = ev.screenX - start.sx;
+          const dy = ev.screenY - start.sy;
+          let w = start.w;
+          let h = start.h;
+          let x = start.x;
+          let y = start.y;
+          if (dir.includes('e')) w = Math.max(MIN_W, start.w + dx);
+          if (dir.includes('s')) h = Math.max(MIN_H, start.h + dy);
+          if (dir.includes('w')) {
+            w = Math.max(MIN_W, start.w - dx);
+            x = start.x + (start.w - w);
+          }
+          if (dir.includes('n')) {
+            h = Math.max(MIN_H, start.h - dy);
+            y = start.y + (start.h - h);
+          }
+          return { x, y, w, h };
+        };
+
+        const flush = async () => {
+          frame = 0;
+          if (!active || !latest || busy) return;
+          const target = latest;
+          latest = null;
+          busy = true;
+          try {
+            await invoke('resize_window', {
+              width: target.w,
+              height: target.h,
+              x: dir.includes('w') || dir.includes('n') ? target.x : null,
+              y: dir.includes('w') || dir.includes('n') ? target.y : null
+            });
+          } catch (error) {
+            /* size constraints may reject a step; keep the drag alive */
+          } finally {
+            busy = false;
+            if (latest && active) frame = requestAnimationFrame(flush);
+          }
+        };
+
+        const onMove = (ev) => {
+          if (!active || ev.pointerId !== start.id) return;
+          latest = compute(ev);
+          if (!frame && !busy) frame = requestAnimationFrame(flush);
+        };
+
+        const finish = (ev) => {
+          if (!active || ev.pointerId !== start.id) return;
+          const target = latest;
+          active = null;
+          document.documentElement.classList.remove('art-manual-resizing');
+          if (target) {
+            invoke('resize_window', {
+              width: target.w,
+              height: target.h,
+              x: dir.includes('w') || dir.includes('n') ? target.x : null,
+              y: dir.includes('w') || dir.includes('n') ? target.y : null
+            }).catch(() => {});
+          }
+          try { handle.releasePointerCapture(event.pointerId); } catch (error) { /* ignore */ }
+          handle.removeEventListener('pointermove', onMove);
+          handle.removeEventListener('pointerup', finish);
+          handle.removeEventListener('pointercancel', finish);
+        };
+
+        handle.addEventListener('pointermove', onMove);
+        handle.addEventListener('pointerup', finish);
+        handle.addEventListener('pointercancel', finish);
+      });
+    });
+  }
+
   const STATE_NAMES = {
     new: '可用',
     incomplete: '未初始化',
@@ -867,6 +982,7 @@
       if (button.title === '最小化') button.onclick = () => appWindow.minimize();
       if (button.title === '最大化') button.onclick = () => appWindow.toggleMaximize();
     });
+    setupManualWindowResize();
   }
 
   const saveCliButton = document.getElementById('btn-save-cli');
