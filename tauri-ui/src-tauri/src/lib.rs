@@ -211,10 +211,10 @@ fn set_rounded_window_frame(window: &tauri::WebviewWindow) {
         ) -> i32;
     }
 
-    if let Ok(hwnd) = window.hwnd() {
-        let hwnd = hwnd.0 as *mut c_void;
-        let corner_preference: i32 = 2; // DWMWCP_ROUND
-        let border_color: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
+        if let Ok(hwnd) = window.hwnd() {
+            let hwnd = hwnd.0 as *mut c_void;
+            let corner_preference: i32 = 1; // DWMWCP_DONOTROUND: clip with SetWindowRgn instead
+            let border_color: u32 = 0xFFFF_FFFE; // DWMWA_COLOR_NONE
         unsafe {
             let _ = DwmSetWindowAttribute(
                 hwnd,
@@ -228,6 +228,61 @@ fn set_rounded_window_frame(window: &tauri::WebviewWindow) {
                 &border_color as *const _ as *const c_void,
                 std::mem::size_of::<u32>() as u32,
             );
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn apply_rounded_window_region(window: &tauri::WebviewWindow) {
+    use std::ffi::c_void;
+
+    #[repr(C)]
+    struct Rect {
+        left: i32,
+        top: i32,
+        right: i32,
+        bottom: i32,
+    }
+
+    #[link(name = "user32")]
+    extern "system" {
+        fn GetWindowRect(hwnd: *mut c_void, rect: *mut Rect) -> i32;
+        fn SetWindowRgn(hwnd: *mut c_void, region: *mut c_void, redraw: i32) -> i32;
+    }
+
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateRoundRectRgn(
+            left: i32,
+            top: i32,
+            right: i32,
+            bottom: i32,
+            width: i32,
+            height: i32,
+        ) -> *mut c_void;
+        fn DeleteObject(object: *mut c_void) -> i32;
+    }
+
+    if let Ok(hwnd) = window.hwnd() {
+        let hwnd = hwnd.0 as *mut c_void;
+        unsafe {
+            let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+            if GetWindowRect(hwnd, &mut rect) == 0 {
+                return;
+            }
+            let width = rect.right - rect.left;
+            let height = rect.bottom - rect.top;
+            if width <= 0 || height <= 0 {
+                return;
+            }
+            // CSS uses 16 logical pixels; convert to physical pixels for the
+            // window region so the transparent notch and the window shape match.
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let radius = ((16.0 * scale).round() as i32).max(8);
+            let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, radius * 2, radius * 2);
+            if !region.is_null() && SetWindowRgn(hwnd, region, 1) == 0 {
+                let _ = DeleteObject(region);
+            }
         }
     }
 }
@@ -331,7 +386,24 @@ pub fn run() {
                 let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
                 disable_webview_browser_ui(&window);
                 set_rounded_window_frame(&window);
+                apply_rounded_window_region(&window);
                 center_main_window(&window);
+
+                let center_window = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(400));
+                    center_main_window(&center_window);
+                });
+
+                let region_window = window.clone();
+                window.on_window_event(move |event| {
+                    if matches!(
+                        event,
+                        tauri::WindowEvent::Resized(_) | tauri::WindowEvent::ScaleFactorChanged { .. }
+                    ) {
+                        apply_rounded_window_region(&region_window);
+                    }
+                });
             }
             Ok(())
         })

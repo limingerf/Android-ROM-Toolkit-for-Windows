@@ -21,6 +21,23 @@
   </script>
   <script>
     document.addEventListener('contextmenu', (event) => event.preventDefault(), { capture: true });
+
+    function normalizeDecimalInput(input) {
+      const normalized = input.value
+        .replace(/[０-９]/g, (ch) => String.fromCharCode(ch.charCodeAt(0) - 0xFEE0))
+        .replace(/[^\d.]/g, '');
+      if (input.value !== normalized) input.value = normalized;
+    }
+
+    function toggleCustomSize(select, wrapId, inputId) {
+      const custom = select.value === 'CUSTOM';
+      document.getElementById(wrapId).classList.toggle('hidden', !custom);
+      if (custom) {
+        const input = document.getElementById(inputId);
+        input.focus();
+        input.select();
+      }
+    }
   </script>
   <style>
     html, body {
@@ -888,7 +905,7 @@ Flags:                    0</pre>
           <div class="grid grid-cols-2 gap-3 items-end">
             <div>
               <label class="block text-slate-600 dark:text-slate-300 mb-1">镜像大小策略</label>
-              <select id="dlg-repack-size-mode" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+              <select id="dlg-repack-size-mode" class="glass-pill w-full rounded-xl px-2.5 py-1.5" onchange="toggleCustomSize(this, 'dlg-repack-custom-size-wrap', 'dlg-repack-custom-size')">
                 <option value="AUTO">自动计算 (按文件体积)</option>
                 <option value="ORIGIN">保持原镜像大小</option>
                 <option value="CUSTOM">自定义镜像大小...</option>
@@ -897,7 +914,7 @@ Flags:                    0</pre>
             <div id="dlg-repack-custom-size-wrap" class="hidden">
               <label class="block text-slate-600 dark:text-slate-300 mb-1">目标大小</label>
               <div class="flex gap-1.5">
-                <input id="dlg-repack-custom-size" type="number" min="1" step="any" value="4096" placeholder="数值" class="glass-pill w-full rounded-xl px-2.5 py-1.5 font-mono focus:outline-none" />
+                <input id="dlg-repack-custom-size" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="4096" placeholder="数值" oninput="normalizeDecimalInput(this)" class="glass-pill flex-1 min-w-0 rounded-xl px-2.5 py-1.5 font-mono focus:outline-none" />
                 <select id="dlg-repack-custom-unit" class="glass-pill rounded-xl px-2 py-1.5 font-mono">
                   <option value="MB">MB</option>
                   <option value="GB">GB</option>
@@ -944,7 +961,7 @@ Flags:                    0</pre>
         </div>
         <div>
           <label class="block text-slate-600 dark:text-slate-300 mb-1">Super 总大小 (SUPER_SIZE)</label>
-          <select id="dlg-super-size" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+          <select id="dlg-super-size" class="glass-pill w-full rounded-xl px-2.5 py-1.5" onchange="toggleCustomSize(this, 'dlg-super-custom-size-wrap', 'dlg-super-custom-size')">
             <option value="AUTO">自动检测</option>
             <option value="9126805504">9126805504 (8.5 GB)</option>
             <option value="12884901888">12884901888 (12 GB)</option>
@@ -954,7 +971,7 @@ Flags:                    0</pre>
         <div id="dlg-super-custom-size-wrap" class="hidden">
           <label class="block text-slate-600 dark:text-slate-300 mb-1">自定义 Super 大小</label>
           <div class="flex gap-1.5">
-            <input id="dlg-super-custom-size" type="number" min="1" step="any" value="9126805504" placeholder="例如 9126805504" class="glass-pill flex-1 rounded-xl px-2.5 py-1.5 font-mono focus:outline-none" />
+            <input id="dlg-super-custom-size" type="text" inputmode="decimal" autocomplete="off" spellcheck="false" value="9126805504" placeholder="例如 9126805504" oninput="normalizeDecimalInput(this)" class="glass-pill flex-1 min-w-0 rounded-xl px-2.5 py-1.5 font-mono focus:outline-none" />
             <select id="dlg-super-custom-unit" class="glass-pill rounded-xl px-2.5 py-1.5 font-mono">
               <option value="B">Bytes</option>
               <option value="MB">MB</option>
@@ -1204,14 +1221,7 @@ Flags:                    0</pre>
 
     function openProject(name) {
       state.currentProject = name;
-      document.getElementById('dlg-repack-size-mode').addEventListener('change', (e) => {
-      document.getElementById('dlg-repack-custom-size-wrap').classList.toggle('hidden', e.target.value !== 'CUSTOM');
-    });
-    document.getElementById('dlg-super-size').addEventListener('change', (e) => {
-      document.getElementById('dlg-super-custom-size-wrap').classList.toggle('hidden', e.target.value !== 'CUSTOM');
-    });
-
-    switchPage('images');
+      switchPage('images');
       renderAll();
       showToast('已切换至工程 ' + name);
     }
