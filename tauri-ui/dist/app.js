@@ -130,7 +130,7 @@
 
   function normalizeInput(item, previous) {
     return {
-      id: item.path || item.name,
+      id: item.name,
       name: item.name,
       path: item.path || '',
       format: formatName(item.format, item.name),
@@ -154,7 +154,7 @@
 
   function normalizeSuper(item, source, previous) {
     return {
-      id: `${source}:${item.path || item.name}`,
+      id: `${source}:${item.name}`,
       name: item.name,
       path: item.path || '',
       source,
@@ -197,7 +197,7 @@
   async function loadSnapshot(name) {
     const project = state.projects.find((item) => item.name === name);
     if (!project) return;
-    const previousInputs = new Map((project.inputs || []).map((item) => [item.path || item.name, item]));
+    const previousInputs = new Map((project.inputs || []).map((item) => [item.name, item]));
     const previousParts = new Map((project.parts || []).map((item) => [item.name, item]));
     const snapshot = await artInvoke('project_snapshot', { project: name });
     const inputs = snapshot.inputs || [];
@@ -220,7 +220,11 @@
     }
     renderAll();
     if (state.currentProject) {
-      await loadSnapshot(state.currentProject);
+      try {
+        await loadSnapshot(state.currentProject);
+      } catch (error) {
+        appendLog('[工程] 读取 ' + state.currentProject + ' 失败: ' + error, 'text-amber-400');
+      }
     }
   }
 
