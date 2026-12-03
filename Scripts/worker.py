@@ -495,6 +495,19 @@ def _convert(controller, layout, stage, params):
                                 workspace=layout.workspace_dir),
             "format": get_file_type(destination) if destination.exists() else target}
 
+def _apply_repack_overrides(params):
+    """Apply per-job advanced repack options to the in-process manifest."""
+    from Scripts.Primary.Utils import V
+    if params.get("rw") is not None:
+        V.SETUP_MANIFEST["REPACK_TO_RW"] = "1" if str(params["rw"]).lower() in {"1", "rw", "true"} else "0"
+    if params.get("resize") is not None:
+        V.SETUP_MANIFEST["RESIZE_IMG"] = "1" if str(params["resize"]).lower() in {"1", "true"} else "0"
+    if params.get("utc") is not None:
+        V.SETUP_MANIFEST["UTC"] = str(params["utc"])
+    if params.get("brotli_level") is not None:
+        V.SETUP_MANIFEST["REPACK_BR_LEVEL"] = str(params["brotli_level"])
+
+
 def _repack(controller, layout, stage, params):
     from Scripts.Primary.Utils import V
     partition = ProjectLayout.validate_component(params["partition"], "分区")
@@ -535,6 +548,9 @@ def _repack(controller, layout, stage, params):
         V.SETUP_MANIFEST["REPACK_EROFS_COMPRESSOR"] = params["erofs_compressor"]
     if params.get("erofs_level") is not None:
         V.SETUP_MANIFEST["REPACK_EROFS_LEVEL"] = str(params["erofs_level"])
+    # Per-job overrides for the advanced controls.  These used to live only in
+    # the dialog and never reached the manifest, so changing them did nothing.
+    _apply_repack_overrides(params)
     fixed_geometry = source_format == "ext" and output_format == "ext" and partition.removesuffix("_a").removesuffix("_b") in {"vendor", "odm"}
     source_image = _source_image(layout, partition) if fixed_geometry else None
     baseline = layout.config_dir / f"{partition}_source.json"

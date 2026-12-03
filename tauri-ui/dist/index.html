@@ -468,12 +468,20 @@
             <!-- Sub-tab 3: SYNTHESIZE SUPER -->
             <div id="imgview-super" class="img-subview hidden flex-1 min-w-0 min-h-0 flex flex-col">
               <div class="glass-panel flex-1 min-h-0 rounded-2xl flex flex-col overflow-hidden">
-                <div class="px-4 py-2.5 border-b border-white/40 dark:border-white/10 flex items-center justify-between">
+                <div class="px-4 py-2.5 border-b border-white/40 dark:border-white/10 flex flex-wrap items-center justify-between gap-2">
                   <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
                     <input id="chk-all-super" type="checkbox" class="rounded border-slate-400 text-blue-600 focus:ring-blue-500" />
                     <span>全选待合成镜像 (INPUT & OUT)</span>
                     <span id="super-selected-hint" class="text-slate-500 dark:text-slate-400 font-normal">(已选 0 项)</span>
                   </label>
+                  <div class="flex items-center gap-2">
+                    <span class="text-xs text-slate-500 dark:text-slate-400">来源目录</span>
+                    <select id="super-source-filter" onchange="renderImageTables()" class="glass-pill rounded-full px-2.5 py-1 text-xs focus:outline-none">
+                      <option value="ALL">全部镜像</option>
+                      <option value="OUT">OUT</option>
+                      <option value="INPUT">INPUT</option>
+                    </select>
+                  </div>
                 </div>
 
                 <div class="flex-1 min-w-0 overflow-auto">
@@ -585,28 +593,53 @@
                   </div>
                   <div class="grid grid-cols-2 gap-3 text-xs">
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">目标镜像格式</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>按原文件系统</option><option>EXT4</option><option>EROFS</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">默认回包文件系统 (REPACK_EROFS_IMG)</label>
+                      <select id="cli-repack-fs" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">EXT4</option>
+                        <option value="1" selected>EROFS</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">镜像读写权限</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>RO (只读)</option><option>RW (可读写)</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">默认输出稀疏 (REPACK_SPARSE_IMG)</label>
+                      <select id="cli-repack-sparse" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">RAW</option>
+                        <option value="1">Sparse</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">EROFS 压缩算法</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>LZ4HC</option><option>LZ4</option><option>无压缩</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">镜像读写权限 (REPACK_TO_RW)</label>
+                      <select id="cli-repack-rw" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">RO (只读)</option>
+                        <option value="1">RW (可读写)</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">EROFS 压缩等级</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>9 (推荐)</option><option>12 (极限)</option><option>6</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">EROFS 压缩算法 (RESIZE_EROFSIMG)</label>
+                      <select id="cli-resize-erofsimg" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">无压缩</option>
+                        <option value="1" selected>LZ4HC</option>
+                        <option value="2">LZ4</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">EXT4 空间压缩</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>启用 (自动缩容)</option><option>禁用</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">EROFS 压缩等级 (EROFS_LEVEL)</label>
+                      <select id="cli-erofs-level" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9 (推荐)</option><option value="10">10</option><option value="11">11</option><option value="12">12 (极限)</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">旧内核 EROFS 兼容</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>关闭</option><option>开启</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">EXT4 空间压缩 (RESIZE_IMG)</label>
+                      <select id="cli-resize-img" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">禁用</option>
+                        <option value="1">启用 (自动缩容)</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">旧内核 EROFS 兼容 (EROFS_OLD_KERNEL)</label>
+                      <select id="cli-erofs-old-kernel" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">关闭</option>
+                        <option value="1">开启</option>
+                      </select>
                     </div>
                   </div>
                 </div>
@@ -618,34 +651,58 @@
                   </div>
                   <div class="grid grid-cols-2 gap-3 text-xs">
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">Super 总大小</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>自动检测</option><option>9126805504 (8.5G)</option><option>12884901888 (12G)</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">Super 总大小 (SUPER_SIZE)</label>
+                      <select id="cli-super-size" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="9126805504">9126805504 (8.5 GB)</option>
+                        <option value="12884901888">12884901888 (12 GB)</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">动态分区组名</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>qti_dynamic_partitions</option><option>google_dynamic_partitions</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">动态分区组名 (GROUP_NAME)</label>
+                      <select id="cli-super-group" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="qti_dynamic_partitions">qti_dynamic_partitions</option>
+                        <option value="google_dynamic_partitions">google_dynamic_partitions</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">Brotli 压缩等级</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>6 (均衡)</option><option>0 (最快)</option><option>9 (最小体积)</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">Brotli 压缩等级 (REPACK_BR_LEVEL)</label>
+                      <select id="cli-brotli-level" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">0 (最快)</option>
+                        <option value="3" selected>3</option>
+                        <option value="6">6 (均衡)</option>
+                        <option value="9">9 (最小体积)</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">DAT 分段线程</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>10</option><option>5</option><option>15</option><option>20</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">DAT 分段数 (UNPACK_SPLIT_DAT)</label>
+                      <select id="cli-dat-split" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="5">5</option>
+                        <option value="10">10</option>
+                        <option value="15" selected>15</option>
+                        <option value="20">20</option>
+                        <option value="30">30</option>
+                      </select>
                     </div>
                     <div>
                       <label class="block text-slate-600 dark:text-slate-300 mb-1">打包时间戳 (UTC)</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>LIVE (当前时间)</option><option>0 (固定归零)</option></select>
+                      <select id="cli-utc" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="LIVE">LIVE (当前时间)</option>
+                        <option value="0">0 (固定归零)</option>
+                      </select>
                     </div>
                     <div>
-                      <label class="block text-slate-600 dark:text-slate-300 mb-1">Boot 跳过 Ramdisk</label>
-                      <select class="glass-pill w-full rounded-xl px-2.5 py-1.5"><option>否</option><option>是</option></select>
+                      <label class="block text-slate-600 dark:text-slate-300 mb-1">Boot 跳过 Ramdisk (BOOT_SKIP_RAMDISK)</label>
+                      <select id="cli-boot-skip" class="glass-pill w-full rounded-xl px-2.5 py-1.5">
+                        <option value="0">否</option>
+                        <option value="1">是</option>
+                      </select>
                     </div>
                   </div>
                 </div>
               </div>
-              <div class="flex justify-end">
-                <button onclick="showToast('已保存 CLI 高级参数到 settings.json')" class="glass-btn-primary px-5 py-1.5 rounded-full text-xs font-medium text-white transition">保存 CLI 设置</button>
+              <div class="flex items-center justify-end gap-3">
+                <span id="cli-save-status" class="text-xs text-slate-500 dark:text-slate-400"></span>
+                <button id="btn-save-cli" class="glass-btn-primary px-5 py-1.5 rounded-full text-xs font-medium text-white transition">保存 CLI 设置</button>
               </div>
             </div>
           </section>
@@ -1198,10 +1255,13 @@ Flags:                    0</pre>
         </tr>
       `).join('') : `<tr><td colspan="5" class="py-10 text-center text-slate-500">暂无已解包分区</td></tr>`;
 
-      const supSelCount = p.supers.filter(i => i.selected).length;
-      document.getElementById('super-selected-hint').textContent = `(已选 ${supSelCount} 项)`;
-      document.getElementById('chk-all-super').checked = p.supers.length > 0 && supSelCount === p.supers.length;
-      document.getElementById('tbody-super').innerHTML = p.supers.length ? p.supers.map(item => `
+      const superSource = document.getElementById('super-source-filter')?.value || 'ALL';
+      const visibleSupers = superSource === 'ALL' ? p.supers : p.supers.filter(i => i.source === superSource);
+      const supSelCount = visibleSupers.filter(i => i.selected).length;
+      const totalSupSelCount = p.supers.filter(i => i.selected).length;
+      document.getElementById('super-selected-hint').textContent = `(当前列表已选 ${supSelCount} 项 / 全部 ${totalSupSelCount} 项)`;
+      document.getElementById('chk-all-super').checked = visibleSupers.length > 0 && supSelCount === visibleSupers.length;
+      document.getElementById('tbody-super').innerHTML = visibleSupers.length ? visibleSupers.map(item => `
         <tr class="hover:bg-white/45 dark:hover:bg-white/5 transition">
           <td class="px-4 py-2.5"><input type="checkbox" ${item.selected ? 'checked' : ''} onchange="toggleItem('supers','${item.id}')" class="rounded border-slate-400 text-blue-600 focus:ring-blue-500" /></td>
           <td class="px-3 py-2.5 font-medium font-mono">${item.name}</td>
@@ -1209,7 +1269,7 @@ Flags:                    0</pre>
           <td class="px-3 py-2.5 font-mono text-slate-600 dark:text-slate-300">${item.format}</td>
           <td class="px-4 py-2.5 text-right font-mono text-slate-600 dark:text-slate-300">${item.size}</td>
         </tr>
-      `).join('') : `<tr><td colspan="5" class="py-10 text-center text-slate-500">暂无可用于合成 super.img 的镜像</td></tr>`;
+      `).join('') : `<tr><td colspan="5" class="py-10 text-center text-slate-500">${superSource === 'ALL' ? '暂无可用于合成 super.img 的镜像' : `当前来源目录 ${superSource} 下没有镜像`}</td></tr>`;
     }
 
     function toggleItem(listName, id) {
@@ -1530,7 +1590,14 @@ Flags:                    0</pre>
     ['inputs', 'parts', 'supers'].forEach(key => {
       const chkId = key === 'inputs' ? 'chk-all-inputs' : (key === 'parts' ? 'chk-all-parts' : 'chk-all-super');
       document.getElementById(chkId).addEventListener('change', (e) => {
-        getProj()[key].forEach(i => i.selected = e.target.checked);
+        if (key === 'supers') {
+          const source = document.getElementById('super-source-filter')?.value || 'ALL';
+          getProj().supers
+            .filter(i => source === 'ALL' || i.source === source)
+            .forEach(i => i.selected = e.target.checked);
+        } else {
+          getProj()[key].forEach(i => i.selected = e.target.checked);
+        }
         renderImageTables();
       });
     });

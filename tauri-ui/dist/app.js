@@ -329,6 +329,80 @@
     }
   }
 
+  function setCliSelect(id, value) {
+    const select = document.getElementById(id);
+    if (!select) return;
+    const normalized = value == null ? '' : String(value);
+    if (normalized && !Array.from(select.options).some((option) => option.value === normalized)) {
+      const option = document.createElement('option');
+      option.value = normalized;
+      option.textContent = normalized;
+      select.appendChild(option);
+    }
+    select.value = normalized;
+  }
+
+  async function loadCliSettings() {
+    const status = document.getElementById('cli-save-status');
+    if (!isTauri) {
+      if (status) status.textContent = '预览模式：未连接本地后端';
+      return;
+    }
+    try {
+      const settings = await artInvoke('get_settings');
+      setCliSelect('cli-repack-fs', settings.REPACK_EROFS_IMG);
+      setCliSelect('cli-repack-sparse', settings.REPACK_SPARSE_IMG);
+      setCliSelect('cli-repack-rw', settings.REPACK_TO_RW);
+      setCliSelect('cli-resize-erofsimg', settings.RESIZE_EROFSIMG);
+      setCliSelect('cli-erofs-level', settings.EROFS_LEVEL);
+      setCliSelect('cli-resize-img', settings.RESIZE_IMG);
+      setCliSelect('cli-erofs-old-kernel', settings.EROFS_OLD_KERNEL);
+      setCliSelect('cli-super-size', settings.SUPER_SIZE);
+      setCliSelect('cli-super-group', settings.GROUP_NAME);
+      setCliSelect('cli-brotli-level', settings.REPACK_BR_LEVEL);
+      setCliSelect('cli-dat-split', settings.UNPACK_SPLIT_DAT);
+      setCliSelect('cli-utc', settings.UTC);
+      setCliSelect('cli-boot-skip', settings.BOOT_SKIP_RAMDISK);
+      if (status) status.textContent = '已从 settings.json 读取';
+    } catch (error) {
+      if (status) status.textContent = '读取设置失败：' + error;
+    }
+  }
+
+  window.loadCliSettings = loadCliSettings;
+  window.saveCliSettings = async function () {
+    const status = document.getElementById('cli-save-status');
+    if (!isTauri) {
+      if (status) status.textContent = '预览模式：未连接本地后端';
+      showToast('预览模式不会写入 settings.json');
+      return;
+    }
+    const value = (id) => document.getElementById(id).value;
+    const updates = {
+      REPACK_EROFS_IMG: value('cli-repack-fs'),
+      REPACK_SPARSE_IMG: value('cli-repack-sparse'),
+      REPACK_TO_RW: value('cli-repack-rw'),
+      RESIZE_EROFSIMG: value('cli-resize-erofsimg'),
+      EROFS_LEVEL: value('cli-erofs-level'),
+      RESIZE_IMG: value('cli-resize-img'),
+      EROFS_OLD_KERNEL: value('cli-erofs-old-kernel'),
+      SUPER_SIZE: value('cli-super-size'),
+      GROUP_NAME: value('cli-super-group'),
+      REPACK_BR_LEVEL: value('cli-brotli-level'),
+      UNPACK_SPLIT_DAT: value('cli-dat-split'),
+      UTC: value('cli-utc'),
+      BOOT_SKIP_RAMDISK: value('cli-boot-skip')
+    };
+    try {
+      await artInvoke('update_settings', { updates });
+      if (status) status.textContent = '已保存并同步到后端';
+      showToast('CLI 高级参数已写入 settings.json');
+    } catch (error) {
+      if (status) status.textContent = '保存失败：' + error;
+      toastError('保存 CLI 设置失败：', error);
+    }
+  };
+
   function setRowStatus(rowId, ok, detail) {
     const row = document.getElementById(rowId);
     if (!row) return;
@@ -554,7 +628,11 @@
       filesystem: filesystem === 'AUTO' ? 'auto' : filesystem === 'EXT4' ? 'ext' : 'erofs',
       image_size: imageSize,
       erofs_compressor: compressor,
-      erofs_level: compressor === 'LZ4HC' ? 9 : compressor === 'LZ4' ? 1 : 0
+      erofs_level: compressor === 'LZ4HC' ? 9 : compressor === 'LZ4' ? 1 : 0,
+      rw: document.getElementById('dlg-repack-rw').value === 'RW' ? '1' : '0',
+      brotli_level: document.getElementById('dlg-repack-br').value,
+      utc: document.getElementById('dlg-repack-utc').value,
+      resize: document.getElementById('dlg-repack-resize').checked ? '1' : '0'
     };
     closeModal('modal-repack-params');
     if (pendingRepack.length === 1) {
@@ -778,6 +856,12 @@
     });
   }
 
+  const saveCliButton = document.getElementById('btn-save-cli');
+  if (saveCliButton) saveCliButton.addEventListener('click', () => window.saveCliSettings());
+  document.querySelectorAll('[data-tctab="cli"]').forEach((button) => {
+    button.addEventListener('click', () => loadCliSettings());
+  });
+
   async function boot() {
     if (!isTauri) {
       appendLog('[预览] 未检测到 Tauri，当前为静态界面预览，操作不会写入本地工程。', 'text-amber-400');
@@ -791,6 +875,7 @@
       appendLog(`[A.R.T] 已连接 ${meta.root} · v${meta.version}`, 'text-emerald-400');
       await refreshProjects();
       await refreshToolchain();
+      await loadCliSettings();
       if (state.currentProject) {
         showToast('已连接 ArtController 后端');
       } else {
