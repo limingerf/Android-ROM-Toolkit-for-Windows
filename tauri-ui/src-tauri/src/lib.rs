@@ -202,9 +202,9 @@ fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), S
     #[cfg(target_os = "windows")]
     {
         let tint = if theme == "dark" {
-            (16, 22, 34, 150)
+            (12, 18, 30, 96)
         } else {
-            (255, 255, 255, 82)
+            (255, 255, 255, 42)
         };
         window_vibrancy::apply_acrylic(&window, Some(tint)).map_err(|e| e.to_string())?;
     }
@@ -222,7 +222,7 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 82)));
+                let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
             }
             Ok(())
         })

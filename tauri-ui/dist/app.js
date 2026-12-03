@@ -739,6 +739,24 @@
     }
   });
 
+  // WebView2 treats two-finger touchpad gestures as page panning by default.
+  // Keep vertical scrolling inside the content viewport only; never let the
+  // whole render surface move sideways or rubber-band.
+  document.addEventListener('wheel', (event) => {
+    const scroller = event.target.closest && event.target.closest('#page-container, .overflow-auto, .overflow-y-auto');
+    if (event.ctrlKey || Math.abs(event.deltaX) > Math.abs(event.deltaY)) {
+      event.preventDefault();
+      return;
+    }
+    if (!scroller) event.preventDefault();
+  }, { passive: false });
+
+  document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && ['+', '-', '=', '0'].includes(event.key)) {
+      event.preventDefault();
+    }
+  });
+
   document.getElementById('global-project-select').addEventListener('change', async (event) => {
     const name = event.target.value;
     if (!name) return;
