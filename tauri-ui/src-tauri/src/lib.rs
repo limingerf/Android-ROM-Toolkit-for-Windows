@@ -387,16 +387,14 @@ fn center_main_window(window: &tauri::WebviewWindow) {
 }
 
 #[tauri::command]
-fn set_window_theme(window: tauri::WebviewWindow, theme: String) -> Result<(), String> {
+fn set_window_theme(_window: tauri::WebviewWindow, _theme: String) -> Result<(), String> {
+    // The app paints an opaque full-bleed gradient, so DWM acrylic was never
+    // visible.  Keeping it enabled made every window resize recomposite a
+    // blurred backdrop across the whole WebView2 surface, which is extremely
+    // slow on Windows.  Rounded corners are handled natively by DWM below.
     #[cfg(target_os = "windows")]
     {
-        let tint = if theme == "dark" {
-            (12, 18, 30, 96)
-        } else {
-            (255, 255, 255, 42)
-        };
-        window_vibrancy::apply_acrylic(&window, Some(tint)).map_err(|e| e.to_string())?;
-        set_rounded_window_frame(&window);
+        set_rounded_window_frame(&_window);
     }
     Ok(())
 }
@@ -424,7 +422,6 @@ pub fn run() {
         .setup(|app| {
             #[cfg(target_os = "windows")]
             if let Some(window) = app.get_webview_window("main") {
-                let _ = window_vibrancy::apply_acrylic(&window, Some((255, 255, 255, 42)));
                 disable_webview_browser_ui(&window);
                 set_rounded_window_frame(&window);
                 center_main_window(&window);

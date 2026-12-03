@@ -101,11 +101,14 @@
         linear-gradient(135deg, #0b1220 0%, #131a2b 52%, #0b1a1c 100%);
     }
 
-    /* Liquid Glass Surfaces */
+    /* Liquid Glass surfaces: translucent fills and inner highlights only.
+       The window is already painted with an opaque pastel gradient, so
+       backdrop-filter was only re-blurring that gradient.  On WebView2 a
+       blur layer per pill/card made every resize recomposite the full window;
+       keeping one blur on the titlebar preserves the glass edge without the
+       resize cost. */
     .glass-shell {
       background: rgba(255, 255, 255, 0.46);
-      backdrop-filter: blur(36px) saturate(190%);
-      -webkit-backdrop-filter: blur(36px) saturate(190%);
       border: 1px solid rgba(255, 255, 255, 0.68);
       box-shadow:
         0 24px 60px -12px rgba(15, 23, 42, 0.18),
@@ -123,8 +126,6 @@
 
     .glass-panel {
       background: rgba(255, 255, 255, 0.60);
-      backdrop-filter: blur(22px) saturate(170%);
-      -webkit-backdrop-filter: blur(22px) saturate(170%);
       border: 1px solid rgba(255, 255, 255, 0.72);
       box-shadow:
         0 8px 24px -6px rgba(15, 23, 42, 0.08),
@@ -145,8 +146,6 @@
 
     .glass-pill {
       background: rgba(255, 255, 255, 0.62);
-      backdrop-filter: blur(16px) saturate(180%);
-      -webkit-backdrop-filter: blur(16px) saturate(180%);
       border: 1px solid rgba(255, 255, 255, 0.75);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 2px 8px rgba(15, 23, 42, 0.06);
     }
@@ -154,6 +153,17 @@
       background: rgba(30, 41, 59, 0.60);
       border: 1px solid rgba(255, 255, 255, 0.14);
       box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 2px 10px rgba(0, 0, 0, 0.3);
+    }
+
+    /* While the OS is actively resizing the Tauri window, even the single
+       titlebar blur is skipped until the drag settles. */
+    html.art-resizing #app-window > header {
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
+    }
+    html.art-resizing #app-window,
+    html.art-resizing #app-window * {
+      transition: none !important;
     }
 
     .glass-btn-primary {
@@ -176,7 +186,7 @@
 <body class="text-slate-900 dark:text-slate-100 h-screen w-screen overflow-hidden flex flex-col transition-colors duration-300">
 
   <!-- Floating Liquid Glass Window -->
-  <div id="app-window" class="app-shell w-full h-screen min-h-0 flex flex-col overflow-hidden transition-all duration-300">
+  <div id="app-window" class="app-shell w-full h-screen min-h-0 flex flex-col overflow-hidden">
 
     <!-- 1. Floating Glass Titlebar -->
     <header data-tauri-drag-region class="h-14 shrink-0 px-4 flex items-center justify-between gap-3 border-b border-white/40 dark:border-white/10 select-none">
