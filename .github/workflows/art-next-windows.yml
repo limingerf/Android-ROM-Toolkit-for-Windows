@@ -7,8 +7,13 @@ name: Build A.R.T Next (Rust + WPF)
 # So it is validated on windows-latest, independently of the Python/Tauri jobs
 # in nuitka.yml and tauri.yml, which cover the original implementation.
 
+# `pull_request` already covers branches under review. Restricting `push` to the
+# default branch avoids validating the same commit twice when a PR branch is
+# pushed, which otherwise burns two runners per push.
 on:
   push:
+    branches:
+      - main
     paths:
       - "rust/**"
       - "dotnet/**"
