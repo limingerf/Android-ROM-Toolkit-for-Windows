@@ -1,0 +1,81 @@
+name: Build A.R.T Next (Rust + WPF)
+
+# The A.R.T Next stack is Windows-only by construction:
+#   - dotnet/ targets net8.0-windows and uses WPF-UI (WPF cannot build on Linux)
+#   - rust/crates/art-fs-win gates its Win32 code behind #[cfg(windows)]
+#   - art-ffi emits art_core.dll via csbindgen for the .NET host
+# So it is validated on windows-latest, independently of the Python/Tauri jobs
+# in nuitka.yml and tauri.yml, which cover the original implementation.
+
+on:
+  push:
+    paths:
+      - "rust/**"
+      - "dotnet/**"
+      - "tests/smoke_test.ps1"
+      - "build.ps1"
+      - ".github/workflows/art-next-windows.yml"
+  pull_request:
+    paths:
+      - "rust/**"
+      - "dotnet/**"
+      - "tests/smoke_test.ps1"
+      - "build.ps1"
+      - ".github/workflows/art-next-windows.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    name: Rust + WPF smoke test
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Set up .NET 8
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+
+      - name: Cache Cargo registry
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('rust/Cargo.lock') }}
+          restore-keys: ${{ runner.os }}-cargo-
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: ${{ runner.os }}-nuget-${{ hashFiles('dotnet/**/*.csproj') }}
+          restore-keys: ${{ runner.os }}-nuget-
+
+      # The script does all five stages itself: cargo test, cargo build --release,
+      # CLI sparse roundtrip (SHA256 compared), MCP stdio JSON-RPC, dotnet build.
+      - name: Run smoke test
+        shell: pwsh
+        run: .\tests\smoke_test.ps1
+
+      - name: Upload native + managed binaries
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: art-next-windows-amd64
+          path: |
+            rust/target/release/art-core.dll
+            rust/target/release/art-cli.exe
+            rust/target/release/art-mcp.exe
+            dotnet/Art.Desktop.Wpf/bin/Release/net8.0-windows/art.dll
+          if-no-files-found: error
+          retention-days: 30
