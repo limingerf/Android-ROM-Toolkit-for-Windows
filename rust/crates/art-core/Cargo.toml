@@ -1,0 +1,23 @@
+[package]
+name = "art-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+art-fs-win = { path = "../art-fs-win" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+walkdir.workspace = true
+sha2.workspace = true
+hex.workspace = true
+crc32fast.workspace = true
+brotli.workspace = true
+bzip2-rs.workspace = true
+lzma-rs.workspace = true
+ruzstd.workspace = true
+zip.workspace = true
+reqwest.workspace = true
+futures-util.workspace = true

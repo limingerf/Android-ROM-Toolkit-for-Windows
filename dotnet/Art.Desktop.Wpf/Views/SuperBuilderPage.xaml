@@ -1,0 +1,39 @@
+<Page
+    x:Class="Art.Desktop.Shell.Views.SuperBuilderPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    Title="Super 合成">
+
+    <StackPanel Margin="18" MaxWidth="780" HorizontalAlignment="Left">
+        <TextBlock Margin="0,0,0,12" FontSize="20" FontWeight="SemiBold" Text="暂存式 Super 镜像合成（A/B 自动去重）" />
+
+        <ui:Card Margin="0,0,0,12">
+            <StackPanel>
+                <TextBlock Margin="0,0,0,6" FontWeight="SemiBold" Text="输出目录（OUT）" />
+                <ui:TextBox Margin="0,0,0,10" PlaceholderText="例如 D:\ROM\DNA_HyperOS\OUT" Text="{Binding OutDir, UpdateSourceTrigger=PropertyChanged}" />
+
+                <WrapPanel Margin="0,0,0,10">
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Margin="0,0,0,4" Text="动态分区组名" />
+                        <ui:TextBox Width="220" Text="{Binding GroupName, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <StackPanel Margin="0,0,16,0">
+                        <TextBlock Margin="0,0,0,4" Text="Super 总容量 (GB)" />
+                        <ui:TextBox Width="110" Text="{Binding DeviceSizeGb, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+                    <CheckBox Margin="0,22,16,0" Content="输出 Sparse 格式" IsChecked="{Binding Sparse}" />
+                    <CheckBox Margin="0,22,0,0" Content="A/B 双槽位" IsChecked="{Binding AbSlots}" />
+                </WrapPanel>
+
+                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+                    <ui:Button Margin="0,0,8,0" Appearance="Secondary" Click="OnAddImagesClick" Content="添加子分区镜像 (.img)" />
+                    <ui:Button Margin="0,0,8,0" Appearance="Secondary" Command="{Binding ClearImagesCommand}" Content="清空列表" />
+                    <ui:Button Appearance="Primary" Command="{Binding BuildSuperCommand}" Content="开始暂存合成 Super" />
+                </StackPanel>
+
+                <ListBox Height="180" ItemsSource="{Binding SelectedImagePaths}" />
+            </StackPanel>
+        </ui:Card>
+    </StackPanel>
+</Page>

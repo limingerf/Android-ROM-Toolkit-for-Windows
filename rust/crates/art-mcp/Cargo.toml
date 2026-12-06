@@ -1,0 +1,10 @@
+[package]
+name = "art-mcp"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+art-core = { path = "../art-core" }
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
