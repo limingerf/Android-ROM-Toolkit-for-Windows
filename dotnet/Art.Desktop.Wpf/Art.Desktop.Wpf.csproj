@@ -13,4 +13,42 @@
     <ProjectReference Include="..\Art.Interop\Art.Interop.csproj" />
     <ProjectReference Include="..\Art.ViewModels\Art.ViewModels.csproj" />
   </ItemGroup>
+
+  <!--
+    Native Rust artifacts must sit next to art.exe, otherwise ArtCoreClient's
+    constructor throws DllNotFoundException on startup (before any UI appears).
+    `dotnet build` alone never copies them, so declare them here to make both
+    build and publish self-sufficient.
+  -->
+  <PropertyGroup>
+    <RustProfile Condition="'$(Configuration)' == 'Release'">release</RustProfile>
+    <RustProfile Condition="'$(Configuration)' != 'Release'">debug</RustProfile>
+    <RustTargetDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\rust\target\$(RustProfile)'))</RustTargetDir>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <None Include="$(RustTargetDir)\art_core.dll" Condition="Exists('$(RustTargetDir)\art_core.dll')">
+      <Link>art_core.dll</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Visible>false</Visible>
+    </None>
+    <None Include="$(RustTargetDir)\art-cli.exe" Condition="Exists('$(RustTargetDir)\art-cli.exe')">
+      <Link>art-cli.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Visible>false</Visible>
+    </None>
+    <None Include="$(RustTargetDir)\art-mcp.exe" Condition="Exists('$(RustTargetDir)\art-mcp.exe')">
+      <Link>art-mcp.exe</Link>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Visible>false</Visible>
+    </None>
+  </ItemGroup>
+
+  <!-- Fail loudly instead of producing an exe that crashes on launch. -->
+  <Target Name="WarnMissingRustCore" BeforeTargets="Build" Condition="!Exists('$(RustTargetDir)\art_core.dll')">
+    <Warning Text="art_core.dll not found at $(RustTargetDir). Build the Rust workspace first (cargo build --release) or the desktop app will throw DllNotFoundException at startup." />
+  </Target>
 </Project>
