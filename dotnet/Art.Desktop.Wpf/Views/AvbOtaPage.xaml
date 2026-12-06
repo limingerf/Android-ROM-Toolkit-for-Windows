@@ -1,45 +1,147 @@
+<!--
+  Page 3 — 高级工具 (AVB / OTA). Two stacked glass panels: AVB footer
+  inspection + signing, then OTA patching via avbroot.
+-->
 <Page
     x:Class="Art.Desktop.Shell.Views.AvbOtaPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="AVB / OTA">
+    Title="AVB / OTA"
+    Background="Transparent">
 
-    <ScrollViewer>
-        <StackPanel Margin="18" MaxWidth="780" HorizontalAlignment="Left">
-            <TextBlock Margin="0,0,0,12" FontSize="20" FontWeight="SemiBold" Text="AVB 镜像签名与 OTA 修补" />
+    <ScrollViewer VerticalScrollBarVisibility="Auto"
+                  HorizontalScrollBarVisibility="Disabled">
+        <StackPanel>
 
-            <ui:Card Margin="0,0,0,14">
+            <!-- ============ AVB ============ -->
+            <Border Style="{StaticResource GlassPanel}" Margin="0,0,0,10">
                 <StackPanel>
-                    <TextBlock Margin="0,0,0,6" FontWeight="SemiBold" Text="目标镜像路径" />
-                    <ui:TextBox Margin="0,0,0,8" PlaceholderText="例如 D:\ROM\DNA_HyperOS\OUT\vendor.img" Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}" />
+                    <TextBlock Text="AVB 镜像签名与 Footer 处理"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="读取 / 写入 vbmeta，支持 none / rsa2048 / rsa4096 / 自定义 PEM"
+                               Style="{StaticResource CaptionText}"
+                               Margin="0,3,0,16" />
 
-                    <WrapPanel Margin="0,0,0,8">
-                        <ui:TextBox Width="160" Margin="0,0,10,0" PlaceholderText="分区名（如 vendor）" Text="{Binding PartitionName, UpdateSourceTrigger=PropertyChanged}" />
-                        <ComboBox Width="130" Margin="0,0,10,0" ItemsSource="{Binding KeyModes}" SelectedItem="{Binding KeyMode}" />
-                        <CheckBox VerticalAlignment="Center" Content="生成 AVB 内嵌 FEC" IsChecked="{Binding GenerateFec}" />
-                    </WrapPanel>
+                    <TextBlock Text="目标镜像路径" Style="{StaticResource FieldLabelText}" />
+                    <TextBox Style="{StaticResource GlassTextBox}"
+                             Height="32"
+                             VerticalContentAlignment="Center"
+                             Margin="0,0,0,12"
+                             Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}" />
 
-                    <ui:TextBox Margin="0,0,0,8" PlaceholderText="自定义 PEM 密钥路径（仅 custom 模式需要）" Text="{Binding CustomPemPath, UpdateSourceTrigger=PropertyChanged}" />
-                    <TextBlock Margin="0,0,0,10" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding FooterSummary}" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="分区名" Style="{StaticResource FieldLabelText}" />
+                            <TextBox Style="{StaticResource GlassTextBox}"
+                                     Height="32"
+                                     VerticalContentAlignment="Center"
+                                     Text="{Binding PartitionName, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="算法 / 密钥模式" Style="{StaticResource FieldLabelText}" />
+                            <ComboBox Style="{StaticResource GlassComboBox}"
+                                      ItemsSource="{Binding KeyModes}"
+                                      SelectedItem="{Binding KeyMode, Mode=TwoWay}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="自定义 PEM 密钥路径（仅 custom 模式需要）"
+                               Style="{StaticResource FieldLabelText}" />
+                    <TextBox Style="{StaticResource GlassTextBox}"
+                             Height="32"
+                             VerticalContentAlignment="Center"
+                             Margin="0,0,0,12"
+                             Text="{Binding CustomPemPath, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <CheckBox Style="{StaticResource GlassCheckBox}"
+                              Content="生成 AVB 内嵌 FEC"
+                              IsChecked="{Binding GenerateFec, Mode=TwoWay}"
+                              Margin="0,0,0,14" />
 
                     <StackPanel Orientation="Horizontal">
-                        <ui:Button Margin="0,0,8,0" Appearance="Secondary" Command="{Binding InspectFooterCommand}" Content="读取 AVB Footer" />
-                        <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding SignImageCommand}" Content="执行 AVB 签名" />
-                        <ui:Button Appearance="Danger" Command="{Binding EraseFooterCommand}" Content="去除 AVB Footer" />
+                        <Button Style="{StaticResource GlassButton}"
+                                Command="{Binding InspectFooterCommand}"
+                                Content="读取 AVB Footer"
+                                Margin="0,0,6,0" />
+                        <Button Style="{StaticResource PrimaryButton}"
+                                Command="{Binding SignImageCommand}"
+                                Content="执行 AVB 签名"
+                                Margin="0,0,6,0" />
+                        <Button Style="{StaticResource DangerButton}"
+                                Command="{Binding EraseFooterCommand}"
+                                Content="去除 AVB Footer" />
                     </StackPanel>
-                </StackPanel>
-            </ui:Card>
 
-            <ui:Card>
-                <StackPanel>
-                    <TextBlock Margin="0,0,0,8" FontWeight="SemiBold" Text="OTA 修补（扩展参数自动按需走 WSL 兼容 avbroot）" />
-                    <ui:TextBox Margin="0,0,0,8" PlaceholderText="输入 OTA ZIP 路径" Text="{Binding InputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
-                    <ui:TextBox Margin="0,0,0,8" PlaceholderText="输出 OTA ZIP 路径" Text="{Binding OutputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
-                    <ui:TextBox Margin="0,0,0,10" PlaceholderText="扩展参数（可选，如 --disable-avb 或 --super-mode dynamic）" Text="{Binding OtaExtraArgs, UpdateSourceTrigger=PropertyChanged}" />
-                    <ui:Button Appearance="Primary" Command="{Binding PatchOtaCommand}" Content="执行 OTA 修补" />
+                    <Border Background="{DynamicResource InputBrush}"
+                            BorderBrush="{DynamicResource InputBorderBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="12,8"
+                            Margin="0,14,0,0">
+                        <TextBlock Text="{Binding FooterSummary}"
+                                   FontFamily="JetBrains Mono, Consolas"
+                                   FontSize="11"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"
+                                   TextWrapping="Wrap" />
+                    </Border>
                 </StackPanel>
-            </ui:Card>
+            </Border>
+
+            <!-- ============ OTA ============ -->
+            <Border Style="{StaticResource GlassPanel}">
+                <StackPanel>
+                    <TextBlock Text="OTA 修补"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="扩展参数自动按需走 WSL 兼容 avbroot"
+                               Style="{StaticResource CaptionText}"
+                               Margin="0,3,0,16" />
+
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="10" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0">
+                            <TextBlock Text="输入 OTA ZIP" Style="{StaticResource FieldLabelText}" />
+                            <TextBox Style="{StaticResource GlassTextBox}"
+                                     Height="32"
+                                     VerticalContentAlignment="Center"
+                                     Text="{Binding InputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock Text="输出 OTA ZIP" Style="{StaticResource FieldLabelText}" />
+                            <TextBox Style="{StaticResource GlassTextBox}"
+                                     Height="32"
+                                     VerticalContentAlignment="Center"
+                                     Text="{Binding OutputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <TextBlock Text="扩展参数（空格分隔）" Style="{StaticResource FieldLabelText}" />
+                    <TextBox Style="{StaticResource GlassTextBox}"
+                             Height="32"
+                             VerticalContentAlignment="Center"
+                             Margin="0,0,0,14"
+                             Text="{Binding OtaExtraArgs, UpdateSourceTrigger=PropertyChanged}" />
+
+                    <Button Style="{StaticResource PrimaryButton}"
+                            Command="{Binding PatchOtaCommand}"
+                            Content="执行 OTA 修补"
+                            HorizontalAlignment="Left" />
+                </StackPanel>
+            </Border>
         </StackPanel>
     </ScrollViewer>
 </Page>

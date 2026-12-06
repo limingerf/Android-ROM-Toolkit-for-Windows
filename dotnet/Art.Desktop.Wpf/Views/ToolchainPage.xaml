@@ -1,40 +1,211 @@
+<!--
+  Page 4 — 工具链与参数. Backend selection plus the live tool diagnostic table
+  the Rust core reports through DiagnoseToolchain().
+-->
 <Page
     x:Class="Art.Desktop.Shell.Views.ToolchainPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="工具链与参数">
+    Title="工具链与参数"
+    Background="Transparent">
 
-    <Grid Margin="18">
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <ui:Card Grid.Row="0" Margin="0,0,0,12">
+        <!-- ============ Backend settings ============ -->
+        <Border Grid.Row="0" Style="{StaticResource GlassPanel}" Margin="0,0,0,10">
             <StackPanel>
-                <WrapPanel Margin="0,0,0,10">
-                    <TextBlock Margin="0,0,18,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="{Binding CoreVersion, StringFormat=Rust Core: {0}}" />
-                    <TextBlock VerticalAlignment="Center" Foreground="{DynamicResource TextFillColorSecondaryBrush}" Text="{Binding WslStatus}" />
-                </WrapPanel>
-                <WrapPanel>
-                    <ComboBox Width="140" Margin="0,0,10,0" ItemsSource="{Binding AvailableBackends}" SelectedItem="{Binding SelectedBackend}" />
-                    <ui:TextBox Width="420" Margin="0,0,10,0" PlaceholderText="ART_WINDOWS_TOOLS 路径（留空默认 art-res/bin-win-amd64）" Text="{Binding WindowsToolsDir, UpdateSourceTrigger=PropertyChanged}" />
-                    <ui:Button Margin="0,0,8,0" Appearance="Primary" Command="{Binding SaveCommand}" Content="保存配置" />
-                    <ui:Button Appearance="Secondary" Command="{Binding RefreshCommand}" Content="重新诊断" />
-                </WrapPanel>
-            </StackPanel>
-        </ui:Card>
+                <Grid Margin="0,0,0,14">
+                    <TextBlock Text="运行时后端"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               VerticalAlignment="Center" />
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Border Style="{StaticResource GlassPill}" Padding="9,3" Margin="0,0,6,0">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="6" Height="6"
+                                         Fill="{DynamicResource SuccessBrush}"
+                                         VerticalAlignment="Center"
+                                         Margin="0,0,6,0" />
+                                <TextBlock Text="{Binding CoreVersion}"
+                                           FontFamily="JetBrains Mono, Consolas"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
+                        <Border Style="{StaticResource GlassPill}" Padding="9,3">
+                            <TextBlock Text="{Binding WslStatus}"
+                                       FontSize="10.5"
+                                       Foreground="{DynamicResource TextMutedBrush}"
+                                       VerticalAlignment="Center" />
+                        </Border>
+                    </StackPanel>
+                </Grid>
 
-        <ui:Card Grid.Row="1" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch">
-            <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding Tools}">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Width="140" Binding="{Binding Name}" Header="工具名称" />
-                    <DataGridTextColumn Width="180" Binding="{Binding Category}" Header="用途" />
-                    <DataGridTextColumn Width="80" Binding="{Binding StatusText}" Header="状态" />
-                    <DataGridTextColumn Width="*" Binding="{Binding Path}" Header="检测路径" />
-                </DataGrid.Columns>
-            </DataGrid>
-        </ui:Card>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="150" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="执行后端" Style="{StaticResource FieldLabelText}" />
+                        <ComboBox Style="{StaticResource GlassComboBox}"
+                                  ItemsSource="{Binding AvailableBackends}"
+                                  SelectedItem="{Binding SelectedBackend, Mode=TwoWay}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="ART_WINDOWS_TOOLS 路径（留空默认 art-res/bin-win-amd64）"
+                                   Style="{StaticResource FieldLabelText}" />
+                        <TextBox Style="{StaticResource GlassTextBox}"
+                                 Height="32"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding WindowsToolsDir, UpdateSourceTrigger=PropertyChanged}" />
+                    </StackPanel>
+
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Bottom">
+                        <Button Style="{StaticResource GlassButton}"
+                                Command="{Binding RefreshCommand}"
+                                Content="重新诊断"
+                                Margin="0,0,6,0" />
+                        <Button Style="{StaticResource PrimaryButton}"
+                                Command="{Binding SaveCommand}"
+                                Content="保存配置" />
+                    </StackPanel>
+                </Grid>
+            </StackPanel>
+        </Border>
+
+        <!-- ============ Tool diagnostics ============ -->
+        <Border Grid.Row="1" Style="{StaticResource GlassPanel}" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="16,12,16,10">
+                    <TextBlock Text="工具诊断"
+                               FontSize="12"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <Border Style="{StaticResource GlassPill}"
+                            Padding="7,1"
+                            HorizontalAlignment="Right">
+                        <TextBlock Text="{Binding Tools.Count, StringFormat={}{0} 项}"
+                                   FontFamily="JetBrains Mono, Consolas"
+                                   FontSize="10"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
+                    </Border>
+                </Grid>
+
+                <!-- Column header -->
+                <Border Grid.Row="1"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,1,0,1"
+                        Padding="16,6">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.2*" />
+                            <ColumnDefinition Width="1*" />
+                            <ColumnDefinition Width="2*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="工具" Style="{StaticResource CaptionText}" />
+                        <TextBlock Grid.Column="1" Text="类别" Style="{StaticResource CaptionText}" />
+                        <TextBlock Grid.Column="2" Text="路径" Style="{StaticResource CaptionText}" />
+                        <TextBlock Grid.Column="3" Text="状态" Style="{StaticResource CaptionText}" Width="52" />
+                    </Grid>
+                </Border>
+
+                <ListBox Grid.Row="2"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         ItemsSource="{Binding Tools}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Row"
+                                                Background="Transparent"
+                                                BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                                                BorderThickness="0,0,0,1"
+                                                Padding="16,7">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="1*" />
+                                    <ColumnDefinition Width="2*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Name}"
+                                           FontFamily="JetBrains Mono, Consolas"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding Category}"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="2"
+                                           Text="{Binding Path}"
+                                           FontFamily="JetBrains Mono, Consolas"
+                                           FontSize="10.5"
+                                           Foreground="{DynamicResource TextMutedBrush}"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="0,0,10,0" />
+                                <Border Grid.Column="3"
+                                        x:Name="StatusPill"
+                                        Background="{DynamicResource TagSuperBg}"
+                                        CornerRadius="999"
+                                        Padding="8,1"
+                                        Width="52"
+                                        VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding StatusText}"
+                                               FontSize="9.5"
+                                               Foreground="{DynamicResource TagSuperFg}"
+                                               HorizontalAlignment="Center" />
+                                </Border>
+                            </Grid>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Found}" Value="True">
+                                    <Setter TargetName="StatusPill" Property="Background" Value="{DynamicResource TagBootBg}" />
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Border>
     </Grid>
 </Page>

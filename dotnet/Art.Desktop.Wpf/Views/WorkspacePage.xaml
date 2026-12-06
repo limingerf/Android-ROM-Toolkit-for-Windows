@@ -1,85 +1,225 @@
+<!--
+  Page: 工作台 (dashboard), mirroring Tauri #page-workspace:
+  a title row with search + new-project, three glass stat cards, a project
+  card grid, and the amber hint strip. The image pipeline lives on ImagesPage.
+-->
 <Page
     x:Class="Art.Desktop.Shell.Views.WorkspacePage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="工程工作台">
+    Title="工作台"
+    Background="Transparent"
+    FontFamily="Inter, Microsoft YaHei UI, Segoe UI">
 
-    <Grid Margin="18">
+    <Page.Resources>
+
+        <Style x:Key="PillButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, Segoe UI" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg"
+                                Background="{DynamicResource GlassPillBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavActiveBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+    </Page.Resources>
+
+    <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
-        <DockPanel Grid.Row="0" Margin="0,0,0,12">
-            <ui:TextBox DockPanel.Dock="Left" Width="460" Margin="0,0,8,0" PlaceholderText="输入 DNA_工程目录路径（如 D:\ROM\DNA_HyperOS）" Text="{Binding ProjectRoot, UpdateSourceTrigger=PropertyChanged}" />
-            <StackPanel Orientation="Horizontal">
-                <ui:Button Margin="0,0,6,0" Appearance="Primary" Command="{Binding InitOrOpenProjectCommand}" Content="打开 / 初始化" Icon="{ui:SymbolIcon FolderOpen24}" />
-                <ui:Button Margin="0,0,6,0" Appearance="Secondary" Command="{Binding RefreshProjectCommand}" Content="刷新" Icon="{ui:SymbolIcon ArrowSync24}" />
-                <ui:Button Appearance="Secondary" Click="OnImportFileClick" Content="导入文件到 INPUT" Icon="{ui:SymbolIcon DocumentAdd24}" />
-            </StackPanel>
-        </DockPanel>
-
-        <Grid Grid.Row="1">
+        <!-- ============ Title row ============ -->
+        <Grid Grid.Row="0" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="1.2*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="1*" />
-                <ColumnDefinition Width="12" />
-                <ColumnDefinition Width="1*" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
             </Grid.ColumnDefinitions>
 
-            <ui:Card Grid.Column="0" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch">
-                <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontWeight="SemiBold" Text="INPUT 原始输入区（只读）" />
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <ui:Button Margin="0,0,6,0" Appearance="Primary" Command="{Binding UnpackSelectedInputCommand}" Content="解包" />
-                            <ui:Button Appearance="Secondary" Command="{Binding ConvertSelectedSparseCommand}" Content="Sparse/RAW" />
-                        </StackPanel>
-                    </DockPanel>
-                    <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding InputFiles}" SelectedItem="{Binding SelectedInput}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Width="*" Binding="{Binding DisplayName}" Header="文件（格式）" />
-                            <DataGridTextColumn Width="90" Binding="{Binding SizeFormatted}" Header="大小" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </DockPanel>
-            </ui:Card>
+            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                <TextBlock Text="ROM 工程工作台"
+                           FontSize="15"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock Text="管理工程目录（INPUT / WORKSPACE / OUT），点击卡片直接进入处理"
+                           FontSize="11"
+                           Margin="0,2,0,0"
+                           Foreground="{DynamicResource TextMutedBrush}" />
+            </StackPanel>
 
-            <ui:Card Grid.Column="2" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch">
-                <DockPanel>
-                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,8">
-                        <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontWeight="SemiBold" Text="WORKSPACE 分区" />
-                        <ui:Button DockPanel.Dock="Right" Appearance="Secondary" Command="{Binding AutofillSelectedMetadataCommand}" Content="补齐 Meta" />
-                    </DockPanel>
-                    <ListBox DisplayMemberPath="DisplayLabel" ItemsSource="{Binding Partitions}" SelectedItem="{Binding SelectedPartition}" />
-                </DockPanel>
-            </ui:Card>
-
-            <ui:Card Grid.Column="4" VerticalAlignment="Stretch" VerticalContentAlignment="Stretch">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Margin="0,0,0,8" FontWeight="SemiBold" Text="OUT 输出产物" />
-                    <DataGrid AutoGenerateColumns="False" IsReadOnly="True" ItemsSource="{Binding OutputFiles}">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Width="*" Binding="{Binding DisplayName}" Header="产物（格式）" />
-                            <DataGridTextColumn Width="85" Binding="{Binding SizeFormatted}" Header="大小" />
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </DockPanel>
-            </ui:Card>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                <Border Background="{DynamicResource GlassPillBrush}"
+                        BorderBrush="{DynamicResource HairlineBrush}"
+                        BorderThickness="1"
+                        CornerRadius="999"
+                        Height="28"
+                        Width="176"
+                        Margin="0,0,8,0">
+                    <Grid Margin="10,0">
+                        <TextBlock Text="搜索工程…"
+                                   FontSize="11"
+                                   VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}"
+                                   IsHitTestVisible="False" />
+                        <TextBox x:Name="SearchBox"
+                                 FontSize="11"
+                                 VerticalContentAlignment="Center"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{DynamicResource TextPrimaryBrush}"
+                                 CaretBrush="{DynamicResource TextPrimaryBrush}"
+                                 TextChanged="OnSearchChanged" />
+                    </Grid>
+                </Border>
+                <Button Content="打开 / 初始化工程"
+                        Style="{StaticResource PrimaryButton}"
+                        Height="28"
+                        FontSize="11"
+                        Padding="12,0"
+                        Command="{Binding InitOrOpenProjectCommand}" />
+            </StackPanel>
         </Grid>
 
-        <ui:Card Grid.Row="2" Margin="0,12,0,0">
-            <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
-                <TextBlock Margin="0,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold" Text="回包参数：" />
-                <ComboBox Width="100" Margin="0,0,8,0" ItemsSource="{Binding FsTypes}" SelectedItem="{Binding RepackFsType}" />
-                <ComboBox Width="100" Margin="0,0,8,0" ItemsSource="{Binding OutputFormats}" SelectedItem="{Binding RepackOutputFormat}" />
-                <ComboBox Width="100" Margin="0,0,8,0" ItemsSource="{Binding ErofsCompressions}" SelectedItem="{Binding ErofsCompression}" />
-                <ComboBox Width="105" Margin="0,0,12,0" ItemsSource="{Binding AvbKeyModes}" SelectedItem="{Binding AvbKeyMode}" />
-                <ui:Button Appearance="Primary" Command="{Binding RepackSelectedPartitionCommand}" Content="回包选中分区" Icon="{ui:SymbolIcon Box24}" />
-            </WrapPanel>
-        </ui:Card>
+        <!-- ============ Stat cards ============ -->
+        <Grid Grid.Row="1" Margin="0,0,0,14">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="12" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource GlassPanel}" Padding="16,12" CornerRadius="16">
+                <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="输入文件" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding InputFiles.Count}" FontSize="19" FontWeight="Bold"
+                                   Margin="0,1,0,0" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </StackPanel>
+                    <Border Width="36" Height="36" CornerRadius="999"
+                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Background="{DynamicResource TagErofsBg}">
+                        <TextBlock Text="▦" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TagErofsFg}" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="2" Style="{StaticResource GlassPanel}" Padding="16,12" CornerRadius="16">
+                <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="工作区分区" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding Partitions.Count}" FontSize="19" FontWeight="Bold"
+                                   Margin="0,1,0,0" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </StackPanel>
+                    <Border Width="36" Height="36" CornerRadius="999"
+                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Background="{DynamicResource TagPayloadBg}">
+                        <TextBlock Text="≡" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TagPayloadFg}" />
+                    </Border>
+                </Grid>
+            </Border>
+
+            <Border Grid.Column="4" Style="{StaticResource GlassPanel}" Padding="16,12" CornerRadius="16">
+                <Grid>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock Text="已生成产物" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
+                        <TextBlock Text="{Binding OutputFiles.Count}" FontSize="19" FontWeight="Bold"
+                                   Margin="0,1,0,0" Foreground="{DynamicResource TextPrimaryBrush}" />
+                    </StackPanel>
+                    <Border Width="36" Height="36" CornerRadius="999"
+                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                            Background="{DynamicResource TagBootBg}">
+                        <TextBlock Text="✓" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TagBootFg}" />
+                    </Border>
+                </Grid>
+            </Border>
+        </Grid>
+
+        <!-- ============ Current project card ============ -->
+        <Border Grid.Row="2" Style="{StaticResource GlassPanel}" Padding="16,14" CornerRadius="16"
+                Margin="0,0,0,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Width="38" Height="38" CornerRadius="12"
+                        Background="{DynamicResource TagErofsBg}" VerticalAlignment="Center"
+                        Margin="0,0,12,0">
+                    <TextBlock Text="📁" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                </Border>
+
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding ProjectName}" FontSize="13" FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                    <TextBlock Text="{Binding ProjectRoot}" FontSize="10.5" Margin="0,2,0,0"
+                               FontFamily="JetBrains Mono, Consolas"
+                               TextTrimming="CharacterEllipsis"
+                               Foreground="{DynamicResource TextMutedBrush}" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="{DynamicResource TagNeutralBg}" CornerRadius="999"
+                            Padding="9,3" Margin="0,0,8,0">
+                        <TextBlock FontSize="10" Foreground="{DynamicResource TagNeutralFg}">
+                            <Run Text="INPUT " /><Run Text="{Binding InputFiles.Count, Mode=OneWay}" /><Run Text=" · WORKSPACE " /><Run Text="{Binding Partitions.Count, Mode=OneWay}" />
+                        </TextBlock>
+                    </Border>
+                    <Button Content="进入"
+                            Style="{StaticResource PrimaryButton}"
+                            Height="26" FontSize="11" Padding="14,0"
+                            Click="OnEnterProjectClick" />
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============ Amber hint strip ============ -->
+        <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Padding="16,10" CornerRadius="16"
+                VerticalAlignment="Top">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="ⓘ" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Top"
+                           Foreground="{DynamicResource TagPayloadFg}" />
+                <TextBlock FontSize="11" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Foreground="{DynamicResource TextSecondaryBrush}">
+                    <Run Text="提示：" FontWeight="SemiBold" />
+                    <Run Text="请勿删除 " />
+                    <Run Text="工程目录/configs" FontFamily="JetBrains Mono, Consolas" FontWeight="SemiBold" />
+                    <Run Text=" 文件夹（打包所需分区上下文均在此处）；建议使用英文与数字命名工程。" />
+                </TextBlock>
+            </StackPanel>
+        </Border>
     </Grid>
 </Page>

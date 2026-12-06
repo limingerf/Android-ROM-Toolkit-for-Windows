@@ -1,0 +1,191 @@
+<!--
+  Page 5 — MCP 连接配置. A dark JSON snippet on the left (code-block style,
+  matching the console drawer) and the advertised tool capabilities on the
+  right, mirroring the Tauri "#page-mcp" section.
+-->
+<Page
+    x:Class="Art.Desktop.Shell.Views.McpPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="MCP 连接"
+    Background="Transparent">
+
+    <Page.Resources>
+        <!-- Capability row: fixed check column + star column so text can wrap
+             instead of being clipped at the panel edge. -->
+        <Style x:Key="CapabilityRow" TargetType="Grid">
+            <Setter Property="Margin" Value="0,0,0,9" />
+        </Style>
+        <Style x:Key="CapabilityCheck" TargetType="TextBlock">
+            <Setter Property="Text" Value="✓" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Bold" />
+            <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
+            <Setter Property="VerticalAlignment" Value="Top" />
+            <Setter Property="Margin" Value="0,1,0,0" />
+        </Style>
+        <Style x:Key="CapabilityText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextWrapping" Value="Wrap" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+        </Style>
+        <Style x:Key="CapabilityHead" TargetType="Run">
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+        </Style>
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- ============ Title ============ -->
+        <StackPanel Grid.Row="0" Margin="0,0,0,14">
+            <TextBlock Text="MCP 连接配置"
+                       Style="{StaticResource PageTitleText}" />
+            <TextBlock Text="将下方 JSON 配置添加到 AI 客户端，即可通过自然语言调用 A.R.T"
+                       Style="{StaticResource CaptionText}"
+                       Margin="0,3,0,0" />
+        </StackPanel>
+
+        <!-- ============ Config + capabilities ============ -->
+        <Grid Grid.Row="1">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="7*" />
+                <ColumnDefinition Width="14" />
+                <ColumnDefinition Width="5*" />
+            </Grid.ColumnDefinitions>
+
+            <!-- Code block: same dark surface as the console drawer. -->
+            <Border Grid.Column="0"
+                    Background="{DynamicResource TerminalBrush}"
+                    BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                    BorderThickness="1"
+                    CornerRadius="16"
+                    Padding="16">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+
+                    <Grid Grid.Row="0" Margin="0,0,0,12">
+                        <TextBlock Text="mcpServers 配置 (stdio)"
+                                   FontSize="11"
+                                   FontWeight="Medium"
+                                   Foreground="{DynamicResource TerminalDimBrush}"
+                                   VerticalAlignment="Center" />
+
+                        <StackPanel Orientation="Horizontal"
+                                    HorizontalAlignment="Right">
+                            <Button Style="{StaticResource GhostButton}"
+                                    Content="复制路径"
+                                    Height="26"
+                                    Padding="10,0"
+                                    FontSize="11"
+                                    Click="OnCopyPathClick" />
+                            <Button Style="{StaticResource PrimaryButton}"
+                                    Content="复制配置"
+                                    Height="26"
+                                    Padding="12,0"
+                                    FontSize="11"
+                                    Margin="8,0,0,0"
+                                    Click="OnCopyConfigClick" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Border Grid.Row="1"
+                            Background="#40000000"
+                            CornerRadius="10"
+                            Padding="12,10">
+                        <TextBox x:Name="ConfigJson"
+                                 IsReadOnly="True"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Foreground="{DynamicResource TerminalTextBrush}"
+                                 FontFamily="JetBrains Mono, Consolas, Courier New"
+                                 FontSize="11.5"
+                                 TextWrapping="NoWrap"
+                                 VerticalScrollBarVisibility="Auto"
+                                 HorizontalScrollBarVisibility="Auto"
+                                 AcceptsReturn="True" />
+                    </Border>
+
+                    <TextBlock x:Name="CopyHint"
+                               Grid.Row="2"
+                               Style="{StaticResource CaptionText}"
+                               Margin="0,10,0,0" />
+                </Grid>
+            </Border>
+
+            <!-- Capabilities advertised by the native bridge. -->
+            <Border Grid.Column="2" Style="{StaticResource GlassPanel}">
+                <StackPanel>
+                    <TextBlock Text="可调用工具能力"
+                               FontSize="13"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextPrimaryBrush}"
+                               Margin="0,0,0,12" />
+
+                    <Grid Style="{StaticResource CapabilityRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource CapabilityCheck}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CapabilityText}">
+                            <Run Text="工程管理：" Style="{StaticResource CapabilityHead}" /><Run Text="创建、切换、列出 ROM 工程与目录状态" />
+                        </TextBlock>
+                    </Grid>
+
+                    <Grid Style="{StaticResource CapabilityRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource CapabilityCheck}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CapabilityText}">
+                            <Run Text="导入与解包：" Style="{StaticResource CapabilityHead}" /><Run Text="自动识别 Payload / Super / IMG / DAT.BR 并解包" />
+                        </TextBlock>
+                    </Grid>
+
+                    <Grid Style="{StaticResource CapabilityRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource CapabilityCheck}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CapabilityText}">
+                            <Run Text="回包与合成：" Style="{StaticResource CapabilityHead}" /><Run Text="按原文件系统回包分区并合成 Super 动态镜像" />
+                        </TextBlock>
+                    </Grid>
+
+                    <Grid Style="{StaticResource CapabilityRow}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Style="{StaticResource CapabilityCheck}" />
+                        <TextBlock Grid.Column="1" Style="{StaticResource CapabilityText}">
+                            <Run Text="工具链诊断：" Style="{StaticResource CapabilityHead}" /><Run Text="检查 Native Windows 与 WSL 依赖就绪情况" />
+                        </TextBlock>
+                    </Grid>
+
+                    <Border Background="{DynamicResource GlassPillBrush}"
+                            BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                            BorderThickness="1"
+                            CornerRadius="10"
+                            Padding="10,8"
+                            Margin="0,4,0,0">
+                        <TextBlock Text="传输方式：stdio（JSON-RPC 2.0）。桥接程序随应用分发，无需额外安装 Python 环境。"
+                                   Style="{StaticResource CaptionText}"
+                                   TextWrapping="Wrap" />
+                    </Border>
+                </StackPanel>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>

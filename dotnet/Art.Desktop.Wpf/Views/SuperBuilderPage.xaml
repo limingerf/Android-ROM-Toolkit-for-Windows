@@ -1,39 +1,156 @@
+<!--
+  Page 2 — Super 合成. The Tauri 合成 Super step, as a glass panel:
+  output settings on the left, the staged image list on the right.
+-->
 <Page
     x:Class="Art.Desktop.Shell.Views.SuperBuilderPage"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
-    Title="Super 合成">
+    Title="Super 合成"
+    Background="Transparent">
 
-    <StackPanel Margin="18" MaxWidth="780" HorizontalAlignment="Left">
-        <TextBlock Margin="0,0,0,12" FontSize="20" FontWeight="SemiBold" Text="暂存式 Super 镜像合成（A/B 自动去重）" />
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="330" />
+            <ColumnDefinition Width="10" />
+            <ColumnDefinition Width="*" />
+        </Grid.ColumnDefinitions>
 
-        <ui:Card Margin="0,0,0,12">
+        <!-- ============ Output settings ============ -->
+        <Border Grid.Column="0" Style="{StaticResource GlassPanel}">
             <StackPanel>
-                <TextBlock Margin="0,0,0,6" FontWeight="SemiBold" Text="输出目录（OUT）" />
-                <ui:TextBox Margin="0,0,0,10" PlaceholderText="例如 D:\ROM\DNA_HyperOS\OUT" Text="{Binding OutDir, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Text="暂存式 Super 镜像合成"
+                           FontSize="13"
+                           FontWeight="SemiBold"
+                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                <TextBlock Text="A/B 双槽位自动去重，按组名生成 metadata"
+                           Style="{StaticResource CaptionText}"
+                           Margin="0,3,0,16" />
 
-                <WrapPanel Margin="0,0,0,10">
-                    <StackPanel Margin="0,0,16,0">
-                        <TextBlock Margin="0,0,0,4" Text="动态分区组名" />
-                        <ui:TextBox Width="220" Text="{Binding GroupName, UpdateSourceTrigger=PropertyChanged}" />
+                <TextBlock Text="输出目录 (OUT)" Style="{StaticResource FieldLabelText}" />
+                <TextBox Style="{StaticResource GlassTextBox}"
+                         Height="32"
+                         VerticalContentAlignment="Center"
+                         Margin="0,0,0,12"
+                         Text="{Binding OutDir, UpdateSourceTrigger=PropertyChanged}" />
+
+                <TextBlock Text="动态分区组名" Style="{StaticResource FieldLabelText}" />
+                <TextBox Style="{StaticResource GlassTextBox}"
+                         Height="32"
+                         VerticalContentAlignment="Center"
+                         Margin="0,0,0,12"
+                         Text="{Binding GroupName, UpdateSourceTrigger=PropertyChanged}" />
+
+                <Grid Margin="0,0,0,12">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="10" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0">
+                        <TextBlock Text="Super 总容量 (GB)" Style="{StaticResource FieldLabelText}" />
+                        <TextBox Style="{StaticResource GlassTextBox}"
+                                 Height="32"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding DeviceSizeGb, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
-                    <StackPanel Margin="0,0,16,0">
-                        <TextBlock Margin="0,0,0,4" Text="Super 总容量 (GB)" />
-                        <ui:TextBox Width="110" Text="{Binding DeviceSizeGb, UpdateSourceTrigger=PropertyChanged}" />
+                    <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
+                        <CheckBox Style="{StaticResource GlassCheckBox}"
+                                  Content="输出 Sparse 格式"
+                                  IsChecked="{Binding Sparse, Mode=TwoWay}"
+                                  Margin="0,0,0,8" />
+                        <CheckBox Style="{StaticResource GlassCheckBox}"
+                                  Content="A/B 双槽位"
+                                  IsChecked="{Binding AbSlots, Mode=TwoWay}" />
                     </StackPanel>
-                    <CheckBox Margin="0,22,16,0" Content="输出 Sparse 格式" IsChecked="{Binding Sparse}" />
-                    <CheckBox Margin="0,22,0,0" Content="A/B 双槽位" IsChecked="{Binding AbSlots}" />
-                </WrapPanel>
+                </Grid>
 
-                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                    <ui:Button Margin="0,0,8,0" Appearance="Secondary" Click="OnAddImagesClick" Content="添加子分区镜像 (.img)" />
-                    <ui:Button Margin="0,0,8,0" Appearance="Secondary" Command="{Binding ClearImagesCommand}" Content="清空列表" />
-                    <ui:Button Appearance="Primary" Command="{Binding BuildSuperCommand}" Content="开始暂存合成 Super" />
-                </StackPanel>
+                <Border BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,1,0,0"
+                        Margin="0,4,0,12" />
 
-                <ListBox Height="180" ItemsSource="{Binding SelectedImagePaths}" />
+                <Button Style="{StaticResource PrimaryButton}"
+                        Command="{Binding BuildSuperCommand}"
+                        Content="开始暂存合成 Super"
+                        HorizontalAlignment="Stretch" />
             </StackPanel>
-        </ui:Card>
-    </StackPanel>
+        </Border>
+
+        <!-- ============ Staged images ============ -->
+        <Border Grid.Column="2" Style="{StaticResource GlassPanel}" Padding="0">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0" Margin="14,12,12,8">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="待合成子分区镜像"
+                                   FontSize="12"
+                                   FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimaryBrush}" />
+                        <Border Style="{StaticResource GlassPill}"
+                                Padding="7,1"
+                                Margin="8,0,0,0">
+                            <TextBlock Text="{Binding SelectedImagePaths.Count}"
+                                       FontFamily="JetBrains Mono, Consolas"
+                                       FontSize="10"
+                                       Foreground="{DynamicResource TextMutedBrush}" />
+                        </Border>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                        <Button Style="{StaticResource GlassButton}"
+                                Click="OnAddImagesClick"
+                                Content="添加子分区镜像 (.img)"
+                                Padding="10,3"
+                                Margin="0,0,6,0" />
+                        <Button Style="{StaticResource GlassButton}"
+                                Command="{Binding ClearImagesCommand}"
+                                Content="清空列表"
+                                Padding="10,3" />
+                    </StackPanel>
+                </Grid>
+
+                <ListBox Grid.Row="1"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Margin="8,0,8,8"
+                         ItemsSource="{Binding SelectedImagePaths}">
+                    <ListBox.ItemContainerStyle>
+                        <Style TargetType="ListBoxItem">
+                            <Setter Property="Padding" Value="8,5" />
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border Background="Transparent" CornerRadius="8" Padding="{TemplateBinding Padding}">
+                                            <ContentPresenter />
+                                        </Border>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </ListBox.ItemContainerStyle>
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#x1F4E6;"
+                                           FontSize="11"
+                                           VerticalAlignment="Center"
+                                           Margin="0,0,8,0" />
+                                <TextBlock Text="{Binding}"
+                                           FontFamily="JetBrains Mono, Consolas"
+                                           FontSize="11"
+                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </StackPanel>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+        </Border>
+    </Grid>
 </Page>

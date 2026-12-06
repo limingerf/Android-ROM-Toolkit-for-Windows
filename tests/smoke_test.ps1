@@ -53,7 +53,7 @@ if ($mcpOut -notmatch "art-mcp-rust" -or $mcpOut -notmatch "autofill_metadata") 
 }
 Write-Host "MCP stdio verified." -ForegroundColor Green
 
-Write-Host "=== [5/5] Building .NET 8 WPF-UI solution ===" -ForegroundColor Cyan
+Write-Host "=== [5/5] Building .NET 8 WPF solution ===" -ForegroundColor Cyan
 & dotnet build $DotnetSln -c Release
 if ($LASTEXITCODE -ne 0) { throw "dotnet build failed" }
 

@@ -1,0 +1,711 @@
+<!--
+  Images page, rebuilt to mirror the Tauri "image pipeline" layout
+  (#page-images): a segmented glass pill bar on top and one large glass panel
+  below holding a sticky header, a table, and a footer bar.
+
+  Unlike the workspace dashboard there is no title row and no stat cards here,
+  because the Tauri page does not have them either.
+
+  All bindings are TwoWay against WorkspaceViewModel. The three stages are
+  driven by RadioButtons so the pill selected state is purely visual.
+-->
+<Page
+    x:Class="Art.Desktop.Shell.Views.ImagesPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    Title="镜像处理"
+    Background="Transparent"
+    FontFamily="Inter, Microsoft YaHei UI, Segoe UI">
+
+    <Page.Resources>
+
+        <!-- ============ Segmented pill (radio based) ============ -->
+        <Style x:Key="StagePill" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Pill"
+                                Background="Transparent"
+                                CornerRadius="999"
+                                Padding="12,6">
+                            <ContentPresenter VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Pill" Property="Background" Value="{DynamicResource NavActiveBrush}" />
+                                <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
+                                <Setter Property="FontWeight" Value="SemiBold" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ Number badge inside a stage pill ============ -->
+        <Style x:Key="StageBadge" TargetType="Border">
+            <Setter Property="Width" Value="16" />
+            <Setter Property="Height" Value="16" />
+            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="Background" Value="{DynamicResource TagNeutralBg}" />
+            <Setter Property="Margin" Value="0,0,6,0" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource AccentBrush}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="StageBadgeText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="HorizontalAlignment" Value="Center" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=RadioButton}}" Value="True">
+                    <Setter Property="Foreground" Value="White" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ============ Count chip ============ -->
+        <Style x:Key="CountChip" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="Margin" Value="6,0,0,0" />
+            <Setter Property="Padding" Value="6,1" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+        </Style>
+
+        <!-- ============ Pill-shaped glass button (Tauri .glass-pill on <button>) ============ -->
+        <Style x:Key="PillButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, Segoe UI" />
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="12,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg"
+                                Background="{DynamicResource GlassPillBrush}"
+                                BorderBrush="{DynamicResource HairlineBrush}"
+                                BorderThickness="1"
+                                CornerRadius="999"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavActiveBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.75" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ Table header cell ============ -->
+        <Style x:Key="HeadCell" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Margin" Value="12,0,0,0" />
+        </Style>
+
+        <!-- ============ Table row container ============ -->
+        <Style x:Key="TableRow" TargetType="ListBoxItem">
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Row"
+                                Background="Transparent"
+                                BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                                BorderThickness="0,0,0,1"
+                                Padding="0">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="{DynamicResource NavActiveBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- ============ Format pill, coloured per detected format ============ -->
+        <Style x:Key="FormatPill" TargetType="Border">
+            <Setter Property="CornerRadius" Value="6" />
+            <Setter Property="Padding" Value="7,2" />
+            <Setter Property="HorizontalAlignment" Value="Left" />
+            <Setter Property="VerticalAlignment" Value="Center" />
+            <Setter Property="Background" Value="{DynamicResource TagNeutralBg}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Format}" Value="PAYLOAD">
+                    <Setter Property="Background" Value="{DynamicResource TagPayloadBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="EROFS">
+                    <Setter Property="Background" Value="{DynamicResource TagErofsBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="DAT.BR">
+                    <Setter Property="Background" Value="{DynamicResource TagDatBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="NEW.DAT">
+                    <Setter Property="Background" Value="{DynamicResource TagDatBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="BOOT">
+                    <Setter Property="Background" Value="{DynamicResource TagBootBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="SUPER">
+                    <Setter Property="Background" Value="{DynamicResource TagSuperBg}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FormatPillText" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="10" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Foreground" Value="{DynamicResource TagNeutralFg}" />
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Format}" Value="PAYLOAD">
+                    <Setter Property="Foreground" Value="{DynamicResource TagPayloadFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="EROFS">
+                    <Setter Property="Foreground" Value="{DynamicResource TagErofsFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="DAT.BR">
+                    <Setter Property="Foreground" Value="{DynamicResource TagDatFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="NEW.DAT">
+                    <Setter Property="Foreground" Value="{DynamicResource TagDatFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="BOOT">
+                    <Setter Property="Foreground" Value="{DynamicResource TagBootFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="SUPER">
+                    <Setter Property="Foreground" Value="{DynamicResource TagSuperFg}" />
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <!-- ============ Tiny inline action inside a row ============ -->
+        <Style x:Key="RowAction" TargetType="Button">
+            <Setter Property="FontSize" Value="11" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="10,3" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Chip"
+                                Background="Transparent"
+                                CornerRadius="999"
+                                Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Chip" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+    </Page.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <!-- ============ Segmented pill bar ============ -->
+        <Grid Grid.Row="0" Margin="0,0,0,12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0"
+                    Background="{DynamicResource GlassPillBrush}"
+                    BorderBrush="{DynamicResource HairlineBrush}"
+                    BorderThickness="1"
+                    CornerRadius="999"
+                    Padding="4">
+                <StackPanel Orientation="Horizontal">
+                    <RadioButton x:Name="StageInput" GroupName="Stage"
+                                 Style="{StaticResource StagePill}"
+                                 IsChecked="True"
+                                 Checked="OnStageChanged" Tag="0">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StageBadge}">
+                                <TextBlock Text="1" Style="{StaticResource StageBadgeText}" />
+                            </Border>
+                            <TextBlock Text="输入文件" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding InputFiles.Count}" Style="{StaticResource CountChip}" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="StageWorkspace" GroupName="Stage"
+                                 Style="{StaticResource StagePill}"
+                                 Checked="OnStageChanged" Tag="1">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StageBadge}">
+                                <TextBlock Text="2" Style="{StaticResource StageBadgeText}" />
+                            </Border>
+                            <TextBlock Text="工作区分区" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Partitions.Count}" Style="{StaticResource CountChip}" />
+                        </StackPanel>
+                    </RadioButton>
+                    <RadioButton x:Name="StageSuper" GroupName="Stage"
+                                 Style="{StaticResource StagePill}"
+                                 Checked="OnStageChanged" Tag="2">
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource StageBadge}">
+                                <TextBlock Text="3" Style="{StaticResource StageBadgeText}" />
+                            </Border>
+                            <TextBlock Text="合成 Super" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding OutputFiles.Count}" Style="{StaticResource CountChip}" />
+                        </StackPanel>
+                    </RadioButton>
+                </StackPanel>
+            </Border>
+
+            <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                <Button Content="导入文件" Style="{StaticResource PrimaryButton}" Height="28" FontSize="11"
+                        Padding="12,0" Margin="0,0,6,0" Click="OnImportFileClick" />
+                <Button Content="导入 ROM ZIP" Style="{StaticResource PillButton}" Height="28" FontSize="11"
+                        Padding="12,0" Margin="0,0,6,0" Click="OnImportRomZipClick" />
+                <Button Content="打开输出" Style="{StaticResource PillButton}" Height="28" FontSize="11"
+                        Padding="12,0" Click="OnOpenOutputClick" />
+            </StackPanel>
+        </Grid>
+
+        <!-- ============ Stage 1: INPUT panel ============ -->
+        <Border x:Name="InputPanel" Grid.Row="1" Style="{StaticResource GlassPanel}" Padding="0" CornerRadius="16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Padding="16,10"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox Content="全选输入文件" IsChecked="True" IsThreeState="False"
+                                      Checked="OnSelectAllChecked" Unchecked="OnSelectAllChecked" />
+                            <TextBlock Text="{Binding InputFiles.Count, StringFormat='(已选 {0} 项)'}"
+                                       FontSize="11" Margin="8,0,0,0"
+                                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="批量:" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
+                            <ComboBox x:Name="BatchTypeBox" Width="150" Height="26" FontSize="11"
+                                      Style="{StaticResource GlassComboBox}" Margin="0,0,6,0">
+                                <ComboBoxItem Content="IMG / Sparse / Boot" IsSelected="True" />
+                                <ComboBoxItem Content="Payload.bin" />
+                                <ComboBoxItem Content="new.dat" />
+                                <ComboBoxItem Content="new.dat.br" />
+                                <ComboBoxItem Content="super.img" />
+                            </ComboBox>
+                            <Button Content="按类型提取" Style="{StaticResource PillButton}" Height="26" FontSize="11"
+                                    Padding="12,0" Command="{Binding UnpackSelectedInputCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Padding="16,8" Background="{DynamicResource GlassShellBrush}"
+                            BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                            BorderThickness="0,0,0,1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="40" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="110" />
+                                <ColumnDefinition Width="90" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="1" Text="文件名" Style="{StaticResource HeadCell}" />
+                            <TextBlock Grid.Column="2" Text="识别格式" Style="{StaticResource HeadCell}" />
+                            <TextBlock Grid.Column="3" Text="大小" Style="{StaticResource HeadCell}"
+                                       HorizontalAlignment="Right" />
+                            <TextBlock Grid.Column="4" Text="快捷操作" Style="{StaticResource HeadCell}"
+                                       HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+
+                    <ListBox Grid.Row="1"
+                             x:Name="InputList"
+                             ItemsSource="{Binding InputFiles}"
+                             SelectedItem="{Binding SelectedInput, Mode=TwoWay}"
+                             ItemContainerStyle="{StaticResource TableRow}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Height="34">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="110" />
+                                        <ColumnDefinition Width="90" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="□" FontSize="13"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextMutedBrush}" />
+
+                                    <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12"
+                                               VerticalAlignment="Center" Margin="12,0,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                    <Border Grid.Column="2" Style="{StaticResource FormatPill}">
+                                        <TextBlock Text="{Binding Format}" Style="{StaticResource FormatPillText}" />
+                                    </Border>
+
+                                    <TextBlock Grid.Column="3" Text="{Binding SizeFormatted}" FontSize="11.5"
+                                               HorizontalAlignment="Right" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                                    <Button Grid.Column="4" Content="提取" Style="{StaticResource RowAction}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Foreground="{DynamicResource AccentBrush}"
+                                            Click="OnRowExtract" Tag="{Binding}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+
+                <Border Grid.Row="2" Padding="16,10"
+                        Background="{DynamicResource GlassShellBrush}"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,1,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <CheckBox Grid.Column="0" Content="Payload / super 提取后自动继续解包内部 IMG"
+                                  IsChecked="True" FontSize="11" VerticalAlignment="Center" />
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="转为 Sparse" Style="{StaticResource PillButton}" Height="27" FontSize="11"
+                                    Padding="12,0" Margin="0,0,6,0"
+                                    Command="{Binding ConvertSelectedSparseCommand}" />
+                            <Button Content="转为 RAW" Style="{StaticResource PillButton}" Height="27" FontSize="11"
+                                    Padding="12,0" Margin="0,0,6,0"
+                                    Click="OnConvertRawClick" />
+                            <Button Content="提取所选" Style="{StaticResource PrimaryButton}" Height="27" FontSize="11"
+                                    Padding="14,0"
+                                    Command="{Binding UnpackSelectedInputCommand}" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ============ Stage 2: WORKSPACE panel ============ -->
+        <Border x:Name="WorkspacePanel" Grid.Row="1" Style="{StaticResource GlassPanel}" Padding="0" CornerRadius="16"
+                Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Padding="16,10"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox Content="全选工作区分区" IsThreeState="False" />
+                            <TextBlock Text="{Binding Partitions.Count, StringFormat='(已选 {0} 项)'}"
+                                       FontSize="11" Margin="8,0,0,0"
+                                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <Button Grid.Column="1" Content="补充分区元数据" Style="{StaticResource PillButton}"
+                                Height="26" FontSize="11" Padding="12,0"
+                                Command="{Binding AutofillSelectedMetadataCommand}" />
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Padding="16,8" Background="{DynamicResource GlassShellBrush}"
+                            BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                            BorderThickness="0,0,0,1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="40" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="150" />
+                                <ColumnDefinition Width="140" />
+                                <ColumnDefinition Width="90" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="1" Text="分区名称" Style="{StaticResource HeadCell}" />
+                            <TextBlock Grid.Column="2" Text="原文件系统" Style="{StaticResource HeadCell}" />
+                            <TextBlock Grid.Column="3" Text="元数据" Style="{StaticResource HeadCell}" />
+                            <TextBlock Grid.Column="4" Text="快捷操作" Style="{StaticResource HeadCell}"
+                                       HorizontalAlignment="Right" />
+                        </Grid>
+                    </Border>
+
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding Partitions}"
+                             SelectedItem="{Binding SelectedPartition, Mode=TwoWay}"
+                             ItemContainerStyle="{StaticResource TableRow}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Height="34">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="150" />
+                                        <ColumnDefinition Width="140" />
+                                        <ColumnDefinition Width="90" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="□" FontSize="13"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextMutedBrush}" />
+
+                                    <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
+                                               VerticalAlignment="Center" Margin="12,0,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                    <Border Grid.Column="2" CornerRadius="6" Padding="7,2"
+                                            HorizontalAlignment="Left" VerticalAlignment="Center"
+                                            Background="{DynamicResource TagNeutralBg}">
+                                        <TextBlock Text="{Binding DetectedFs}" FontSize="10"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TagNeutralFg}" />
+                                    </Border>
+
+                                    <TextBlock Grid.Column="3" Text="{Binding HasContexts}" FontSize="11"
+                                               VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextSecondaryBrush}" />
+
+                                    <Button Grid.Column="4" Content="回包" Style="{StaticResource RowAction}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Foreground="{DynamicResource AccentBrush}"
+                                            Command="{Binding DataContext.RepackSelectedPartitionCommand,
+                                                      RelativeSource={RelativeSource AncestorType=Page}}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+
+                <Border Grid.Row="2" Padding="16,10"
+                        Background="{DynamicResource GlassShellBrush}"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,1,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="回包格式:" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
+                        <ComboBox Grid.Column="1" Width="92" Height="26" FontSize="11"
+                                  Style="{StaticResource GlassComboBox}" Margin="0,0,6,0"
+                                  ItemsSource="{Binding FsTypes}"
+                                  SelectedItem="{Binding RepackFsType, Mode=TwoWay}" />
+                        <ComboBox Grid.Column="2" Width="104" Height="26" FontSize="11"
+                                  Style="{StaticResource GlassComboBox}"
+                                  ItemsSource="{Binding OutputFormats}"
+                                  SelectedItem="{Binding RepackOutputFormat, Mode=TwoWay}" />
+
+                        <Button Grid.Column="4" Content="回包所选分区" Style="{StaticResource PrimaryButton}"
+                                Height="27" FontSize="11" Padding="14,0"
+                                Command="{Binding RepackSelectedPartitionCommand}" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ============ Stage 3: SUPER panel ============ -->
+        <Border x:Name="SuperPanel" Grid.Row="1" Style="{StaticResource GlassPanel}" Padding="0" CornerRadius="16"
+                Visibility="Collapsed">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+
+                <Border Grid.Row="0" Padding="16,10"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,0,0,1">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                            <CheckBox Content="全选当前列表镜像" IsThreeState="False" />
+                            <TextBlock Text="{Binding SelectedImagePaths.Count, StringFormat='(已选 {0} 项)'}"
+                                       FontSize="11" Margin="8,0,0,0"
+                                       Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                        </StackPanel>
+
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="添加镜像" Style="{StaticResource PillButton}" Height="26" FontSize="11"
+                                    Padding="12,0" Margin="0,0,6,0" Click="OnAddSuperImagesClick" />
+                            <Button Content="清空列表" Style="{StaticResource PillButton}" Height="26" FontSize="11"
+                                    Padding="12,0" Click="OnClearSuperImagesClick" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <Grid Grid.Row="1" Margin="0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Padding="16,8" Background="{DynamicResource GlassShellBrush}"
+                            BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                            BorderThickness="0,0,0,1">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="40" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="1" Text="镜像文件" Style="{StaticResource HeadCell}" />
+                        </Grid>
+                    </Border>
+
+                    <ListBox Grid.Row="1"
+                             ItemsSource="{Binding SelectedImagePaths}"
+                             ItemContainerStyle="{StaticResource TableRow}"
+                             Background="Transparent"
+                             BorderThickness="0"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Height="34">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="40" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <TextBlock Grid.Column="0" Text="□" FontSize="13"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"
+                                               Foreground="{DynamicResource TextMutedBrush}" />
+
+                                    <TextBlock Grid.Column="1" Text="{Binding}" FontSize="12"
+                                               VerticalAlignment="Center" Margin="12,0,0,0"
+                                               TextTrimming="CharacterEllipsis"
+                                               Foreground="{DynamicResource TextPrimaryBrush}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                </Grid>
+
+                <Border Grid.Row="2" Padding="16,10"
+                        Background="{DynamicResource GlassShellBrush}"
+                        BorderBrush="{DynamicResource SubtleHairlineBrush}"
+                        BorderThickness="0,1,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock Grid.Column="0" Text="分区组:" FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
+                        <TextBox Grid.Column="1" Width="170" Height="26" FontSize="11"
+                                 Style="{StaticResource GlassTextBox}" Margin="0,0,10,0"
+                                 Text="{Binding GroupName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="容量 (GB):" FontSize="11" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
+                            <TextBox Width="56" Height="26" FontSize="11"
+                                     Style="{StaticResource GlassTextBox}"
+                                     Text="{Binding DeviceSizeGb, Mode=TwoWay}" />
+                            <CheckBox Content="Sparse 输出" FontSize="11" Margin="12,0,0,0"
+                                      VerticalAlignment="Center"
+                                      IsChecked="{Binding Sparse, Mode=TwoWay}" />
+                            <CheckBox Content="A/B 双槽位" FontSize="11" Margin="12,0,0,0"
+                                      VerticalAlignment="Center"
+                                      IsChecked="{Binding AbSlots, Mode=TwoWay}" />
+                        </StackPanel>
+
+                        <Button Grid.Column="4" Content="合成 super.img" Style="{StaticResource PrimaryButton}"
+                                Height="27" FontSize="11" Padding="14,0"
+                                Command="{Binding BuildSuperCommand}" />
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+    </Grid>
+</Page>
+

@@ -24,7 +24,7 @@ finally { Pop-Location }
 $rustProfile = if ($Configuration -eq "Release") { "release" } else { "debug" }
 $rustOutDir = Join-Path $RustDir "target\$rustProfile"
 
-Write-Host "[2/4] Publishing WPF-UI desktop app..." -ForegroundColor Cyan
+Write-Host "[2/4] Publishing WPF desktop app..." -ForegroundColor Cyan
 if (Test-Path $DistDir) { Remove-Item $DistDir -Recurse -Force }
 New-Item -ItemType Directory -Path $DistDir -Force | Out-Null
 

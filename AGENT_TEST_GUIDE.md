@@ -23,7 +23,7 @@ powershell -ExecutionPolicy Bypass -File .\tests\smoke_test.ps1
 2. `cargo build --workspace --release`（编译 `art_core.dll`、`art-cli.exe`、`art-mcp.exe`，并触发 `csbindgen` 刷新 `NativeMethods.g.cs`）。
 3. 使用 `art-cli.exe` 在临时目录创建 `DNA_SmokeTest` 工程、生成测试镜像、执行 `img2simg` -> `simg2img` 字节级一致性比对、以及 `autofill-meta` 校验。
 4. 向 `art-mcp.exe` 发送标准 JSON-RPC `initialize` 与 `tools/list` 请求，验证 MCP stdio 管道响应正常。
-5. 执行 `dotnet build dotnet\Art.Next.sln -c Release` 验证 C# WPF-UI 解决方案零报错编译。
+5. 执行 `dotnet build dotnet\Art.Next.sln -c Release` 验证 C# WPF（Liquid Glass）解决方案零报错编译。
 
 ## 3. 完整绿色便携包构建
 
