@@ -83,16 +83,87 @@
                         <StackPanel Grid.Column="0"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center">
+                            <!-- The three dots are real window buttons, and they sit
+                                 inside the WindowChrome caption band, so each one has
+                                 to opt back into hit testing explicitly. -->
                             <StackPanel Orientation="Horizontal"
                                         VerticalAlignment="Center"
                                         Margin="0,0,10,0">
-                                <Border Width="12" Height="12" CornerRadius="6"
-                                        Background="#F87171" Opacity="0.9" Margin="0,0,6,0" />
-                                <Border Width="12" Height="12" CornerRadius="6"
-                                        Background="#FBBF24" Opacity="0.9" Margin="0,0,6,0" />
-                                <Border Width="12" Height="12" CornerRadius="6"
-                                        Background="#34D399" Opacity="0.9" />
+                                <Button x:Name="CloseDot"
+                                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                        Width="12" Height="12" Padding="0" Margin="0,0,6,0"
+                                        Cursor="Hand"
+                                        ToolTip="关闭"
+                                        Click="OnCloseClick">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Dot" Width="12" Height="12"
+                                                    CornerRadius="6"
+                                                    Background="#F87171"
+                                                    BorderBrush="#F87171" BorderThickness="1" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Dot" Property="Background" Value="#EF4444" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <Button x:Name="MinimizeDot"
+                                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                        Width="12" Height="12" Padding="0" Margin="0,0,6,0"
+                                        Cursor="Hand"
+                                        ToolTip="最小化"
+                                        Click="OnMinimizeClick">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Dot" Width="12" Height="12"
+                                                    CornerRadius="6"
+                                                    Background="#FBBF24"
+                                                    BorderBrush="#FBBF24" BorderThickness="1" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Dot" Property="Background" Value="#F59E0B" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+
+                                <Button x:Name="MaximizeDot"
+                                        shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                        Width="12" Height="12" Padding="0"
+                                        Cursor="Hand"
+                                        ToolTip="最大化"
+                                        Click="OnMaximizeClick">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Dot" Width="12" Height="12"
+                                                    CornerRadius="6"
+                                                    Background="#34D399"
+                                                    BorderBrush="#34D399" BorderThickness="1" />
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Dot" Property="Background" Value="#10B981" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
                             </StackPanel>
+
+                            <!-- btn-toggle-sidebar: glass pill, p-1.5 -->
+                            <Button x:Name="SidebarToggle"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                    Style="{StaticResource GhostButton}"
+                                    Width="28" Height="28" Padding="0"
+                                    Margin="0,0,10,0"
+                                    Cursor="Hand"
+                                    ToolTip="折叠 / 展开侧栏"
+                                    Click="OnToggleSidebarClick">
+                                <Path x:Name="SidebarGlyph" Style="{StaticResource LucideIcon}" Data="{StaticResource IconPanelLeft}" Width="15" Height="15" />
+                            </Button>
 
                             <!-- w-7 h-7 rounded-xl: 28x28, radius 12 -->
                             <Border Width="28" Height="28" CornerRadius="12"
@@ -103,10 +174,10 @@
                                         <GradientStop Color="#2563EB" Offset="1" />
                                     </LinearGradientBrush>
                                 </Border.Background>
-                                <TextBlock Text="&#x1F527;"
-                                           FontSize="12"
-                                           HorizontalAlignment="Center"
-                                           VerticalAlignment="Center" />
+                                <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconCpu}"
+                                      Stroke="White" StrokeThickness="2"
+                                      Width="15" Height="15"
+                                      HorizontalAlignment="Center" VerticalAlignment="Center" />
                             </Border>
 
                             <TextBlock Text="Android ROM Toolkit"
@@ -130,36 +201,70 @@
                             </Border>
                         </StackPanel>
 
-                        <!-- centred project chip -->
+                        <!-- centred project chip · glass-pill px-3 py-1 gap-2 -->
                         <Border Grid.Column="1"
                                 HorizontalAlignment="Center"
                                 VerticalAlignment="Center"
+                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                 Background="{DynamicResource GlassPillBrush}"
                                 BorderBrush="{DynamicResource HairlineBrush}"
                                 BorderThickness="1"
                                 CornerRadius="999"
                                 Padding="12,4">
                             <StackPanel Orientation="Horizontal">
-                                <TextBlock Text="&#x1F4C1;"
-                                           FontSize="10"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,6,0" />
+                                <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconFolderGit2}"
+                                      Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,6,0" />
                                 <TextBlock Text="工程"
                                            FontSize="12"
                                            Foreground="{DynamicResource TextMutedBrush}"
                                            VerticalAlignment="Center"
-                                           Margin="0,0,5,0" />
-                                <TextBlock Text="{Binding ProjectName}"
+                                           Margin="0,0,6,0" />
+
+                                <!-- select#global-project-select. In Tauri this is a native
+                                     <select>, which the browser paints as bare text plus a
+                                     chevron; WPF's ComboBox brings its own chrome, so the
+                                     value and the chevron are drawn directly instead. -->
+                                <TextBlock x:Name="ProjectSelect"
+                                           MinWidth="90" MaxWidth="200"
+                                           VerticalAlignment="Center"
+                                           Text="{Binding ProjectName}"
+                                           TextTrimming="CharacterEllipsis"
                                            FontFamily="JetBrains Mono, Consolas"
                                            FontSize="11.5"
                                            FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}"
-                                           VerticalAlignment="Center" />
-                                <TextBlock Text="&#x25BE;"
-                                           FontSize="9"
-                                           Foreground="{DynamicResource TextMutedBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="5,1,0,0" />
+                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconChevronDown}"
+                                      Width="13" Height="13" VerticalAlignment="Center" Margin="4,1,0,0" />
+
+                                <!-- btn-quick-new-proj: 20x20 blue-tint circle -->
+                                <Button x:Name="QuickNewProject"
+                                        Width="20" Height="20" Padding="0"
+                                        Margin="6,0,0,0"
+                                        Cursor="Hand"
+                                        ToolTip="新建工程"
+                                        Click="OnQuickNewProjectClick">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border x:Name="Bg" Width="20" Height="20"
+                                                    CornerRadius="10"
+                                                    Background="#263B82F6">
+                                                <TextBlock Text="+"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource AccentBrush}"
+                                                           HorizontalAlignment="Center"
+                                                           VerticalAlignment="Center"
+                                                           Margin="0,-1,0,0" />
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Bg" Property="Background" Value="#403B82F6" />
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
                             </StackPanel>
                         </Border>
 
@@ -167,29 +272,50 @@
                         <StackPanel Grid.Column="2"
                                     Orientation="Horizontal"
                                     VerticalAlignment="Center">
-                            <Border Background="{DynamicResource GlassPillBrush}"
-                                    BorderBrush="{DynamicResource HairlineBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="999"
-                                    Padding="12,4"
-                                    Margin="0,0,8,0">
-                                <StackPanel Orientation="Horizontal">
-                                    <Ellipse Width="6" Height="6"
-                                             Fill="{DynamicResource SuccessBrush}"
-                                             VerticalAlignment="Center"
-                                             Margin="0,0,6,0" />
-                                    <TextBlock Text="{Binding StatusText}"
-                                               FontSize="12"
-                                               Foreground="{DynamicResource TextSecondaryBrush}"
-                                               VerticalAlignment="Center" />
-                                </StackPanel>
-                            </Border>
+                            <!-- btn-header-console: the status pill opens the log drawer -->
+                            <Button shell:WindowChrome.IsHitTestVisibleInChrome="True"
+                                    Cursor="Hand"
+                                    ToolTip="展开 / 收起任务日志"
+                                    Margin="0,0,8,0"
+                                    Padding="0"
+                                    BorderThickness="0"
+                                    Background="Transparent"
+                                    Click="OnStatusPillClick">
+                                <Button.Template>
+                                    <ControlTemplate TargetType="Button">
+                                        <Border x:Name="Pill"
+                                                Background="{DynamicResource GlassPillBrush}"
+                                                BorderBrush="{DynamicResource HairlineBrush}"
+                                                BorderThickness="1"
+                                                CornerRadius="999"
+                                                Padding="12,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <Ellipse Width="6" Height="6"
+                                                         Fill="{DynamicResource SuccessBrush}"
+                                                         VerticalAlignment="Center"
+                                                         Margin="0,0,6,0" />
+                                                <TextBlock Text="{Binding StatusText}"
+                                                           FontSize="12"
+                                                           Foreground="{DynamicResource TextSecondaryBrush}"
+                                                           VerticalAlignment="Center" />
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Pill" Property="Background"
+                                                        Value="{DynamicResource NavActiveBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Button.Template>
+                            </Button>
 
                             <Button Style="{StaticResource GhostButton}"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True"
                                     Command="{Binding ToggleThemeCommand}"
                                     ToolTip="切换浅色 / 深色"
                                     Width="30" Height="28" Padding="0">
-                                <TextBlock Text="&#x1F319;" FontSize="13" />
+                                <Path x:Name="ThemeGlyph" Style="{StaticResource LucideIcon}" Data="{StaticResource IconMoon}" Width="15" Height="15" />
                             </Button>
                         </StackPanel>
                     </Grid>
@@ -198,7 +324,7 @@
                 <!-- ============ body: p-3 gap-3 (12px all round) ============ -->
                 <Grid Grid.Row="1" Margin="12">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="196" />
+                        <ColumnDefinition x:Name="SidebarColumn" Width="196" />
                         <ColumnDefinition Width="12" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
@@ -225,42 +351,42 @@
                                      ItemContainerStyle="{StaticResource NavItemStyle}">
                                 <ListBoxItem Tag="workspace">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#x25A6;" FontSize="13" Width="24"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconLayoutGrid}" Width="16" Height="16" Margin="0,0,8,0"
+                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock Text="工作台" FontSize="13.5" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="NavLabel0" Text="工作台" FontSize="13.5" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
                                 <ListBoxItem Tag="images">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#x2261;" FontSize="13" Width="24"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconLayers}" Width="16" Height="16" Margin="0,0,8,0"
+                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock Text="镜像处理" FontSize="13.5" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="NavLabel1" Text="镜像处理" FontSize="13.5" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
                                 <ListBoxItem Tag="toolchain">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#x2699;" FontSize="13" Width="24"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconWrench}" Width="16" Height="16" Margin="0,0,8,0"
+                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock Text="工具链与参数" FontSize="13.5" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="NavLabel2" Text="工具链与参数" FontSize="13.5" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
                                 <ListBoxItem Tag="avbota">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#x26E8;" FontSize="13" Width="24"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconShieldCheck}" Width="16" Height="16" Margin="0,0,8,0"
+                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock Text="高级工具" FontSize="13.5" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="NavLabel3" Text="高级工具" FontSize="13.5" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
                                 <ListBoxItem Tag="mcp">
                                     <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="&#x21BB;" FontSize="13" Width="24"
-                                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
+                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconPlugZap}" Width="16" Height="16" Margin="0,0,8,0"
+                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
                                                    VerticalAlignment="Center" />
-                                        <TextBlock Text="MCP 连接" FontSize="13.5" VerticalAlignment="Center" />
+                                        <TextBlock x:Name="NavLabel4" Text="MCP 连接" FontSize="13.5" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
                             </ListBox>
@@ -270,7 +396,7 @@
                                 <Border BorderBrush="{DynamicResource SubtleHairlineBrush}"
                                         BorderThickness="0,1,0,0"
                                         Margin="0,0,0,10" />
-                                <DockPanel Margin="0,0,0,6">
+                                <DockPanel x:Name="FooterBackendRow" Margin="0,0,0,6">
                                     <Border DockPanel.Dock="Right"
                                             Background="{DynamicResource SuccessSoftBrush}"
                                             CornerRadius="999"
@@ -280,11 +406,12 @@
                                                    FontWeight="SemiBold"
                                                    Foreground="{DynamicResource SuccessBrush}" />
                                     </Border>
-                                    <TextBlock Text="运行后端" FontSize="11"
+                                    <TextBlock x:Name="FooterBackendLabel" Text="运行后端" FontSize="11"
                                                Foreground="{DynamicResource TextMutedBrush}"
                                                VerticalAlignment="Center" />
                                 </DockPanel>
-                                <TextBlock Text="Liquid Glass · GUI / CLI / MCP"
+                                <TextBlock x:Name="FooterTagline"
+                                           Text="Liquid Glass · GUI / CLI / MCP"
                                            FontSize="10"
                                            Foreground="{DynamicResource TextMutedBrush}" />
                             </StackPanel>
@@ -348,17 +475,22 @@
                                                 Padding="7,1"
                                                 Margin="8,0,0,0"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding StatusText}"
+                                            <TextBlock Text="{Binding ConsoleStatus}"
                                                        FontSize="10"
                                                        Foreground="{DynamicResource TerminalDimBrush}" />
                                         </Border>
-                                        <Border Width="96" Height="6"
+                                        <!-- #console-progress-wrap is display:none until a task
+                                             reports progress, so an idle console shows no bar. -->
+                                        <Border x:Name="ConsoleProgressWrap"
+                                                Width="96" Height="6"
                                                 CornerRadius="3"
                                                 Background="{DynamicResource TerminalChipBrush}"
                                                 Margin="10,0,0,0"
-                                                VerticalAlignment="Center">
-                                            <Border Width="0" HorizontalAlignment="Left"
-                                                    Background="{DynamicResource AccentBrush}"
+                                                VerticalAlignment="Center"
+                                                Visibility="Collapsed">
+                                            <Border x:Name="ConsoleProgressBar"
+                                                    Width="0" HorizontalAlignment="Left"
+                                                    Background="#38BDF8"
                                                     CornerRadius="3" />
                                         </Border>
                                     </StackPanel>
@@ -366,7 +498,8 @@
                                     <StackPanel Grid.Column="2"
                                                 Orientation="Horizontal"
                                                 VerticalAlignment="Center">
-                                        <Button Style="{StaticResource GhostButton}"
+                                        <Button x:Name="CancelTaskButton"
+                                                Style="{StaticResource GhostButton}"
                                                 Content="取消任务"
                                                 FontSize="11"
                                                 Foreground="#FCA5A5"
@@ -380,12 +513,15 @@
                                                 Padding="8,3" />
                                         <Button x:Name="DrawerToggle"
                                                 Style="{StaticResource GhostButton}"
-                                                FontSize="12"
-                                                Foreground="{DynamicResource TerminalDimBrush}"
                                                 Click="OnDrawerToggle"
                                                 ToolTip="展开 / 收起日志"
-                                                Padding="8,3"
-                                                Content="&#x25B4;" />
+                                                Padding="8,3">
+                                            <Path x:Name="DrawerChevron"
+                                                  Style="{StaticResource LucideIcon}"
+                                                  Data="{StaticResource IconChevronUp}"
+                                                  Stroke="{DynamicResource TerminalDimBrush}"
+                                                  Width="13" Height="13" />
+                                        </Button>
                                     </StackPanel>
                                 </Grid>
 

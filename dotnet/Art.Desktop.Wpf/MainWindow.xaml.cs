@@ -16,6 +16,7 @@ public partial class MainWindow : Window
 {
     private readonly IServiceProvider _services;
     private bool _drawerExpanded;
+    private bool _sidebarCollapsed;
 
     public MainWindow(MainWindowViewModel viewModel, IServiceProvider services)
     {
@@ -29,26 +30,94 @@ public partial class MainWindow : Window
         Loaded += (_, _) =>
         {
             ApplyMacarons();
+
+            // The console bar and the cancel button are both driven by task
+            // state rather than by a plain binding: the web build toggles
+            // #console-progress-wrap with .hidden and disables #btn-cancel-task
+            // until a task id exists, and WPF has no equivalent without a
+            // converter per property.
+            viewModel.PropertyChanged += (_, e) =>
+            {
+                switch (e.PropertyName)
+                {
+                    case nameof(MainWindowViewModel.TaskProgress):
+                        UpdateConsoleProgress(viewModel);
+                        break;
+                    case nameof(MainWindowViewModel.ActiveTaskId):
+                        CancelTaskButton.IsEnabled = viewModel.ActiveTaskId != 0;
+                        break;
+                }
+            };
+            UpdateConsoleProgress(viewModel);
+            CancelTaskButton.IsEnabled = false;
+
+            // The header project picker is a real project switcher, so give it the
+            // workspace view-model instead of the shell view-model.
+            ProjectSelect.DataContext = _services.GetRequiredService<WorkspaceViewModel>();
+
             NavList.SelectedIndex = 0;
             Navigate("workspace");
-
-            var tm = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-            tm.Tick += (_, _) =>
-            {
-                tm.Stop();
-                var pg = PageHost.Content as Page;
-                System.IO.File.WriteAllLines(
-                    System.IO.Path.Combine(AppContext.BaseDirectory, "probe-nav.txt"),
-                    new[]
-                    {
-                        $"SelectedIndex={NavList.SelectedIndex}",
-                        $"Tag={(NavList.SelectedItem as ListBoxItem)?.Tag}",
-                        $"Page={(pg == null ? "<null>" : pg.GetType().Name)}",
-                        $"Count={NavList.Items.Count}",
-                    });
-            };
-            tm.Start();
         };
+    }
+
+    // ---------------------------------------------------------------- header
+
+    private void OnCloseClick(object sender, RoutedEventArgs e) => Close();
+
+    private void OnMinimizeClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState.Minimized;
+
+    private void OnMaximizeClick(object sender, RoutedEventArgs e) =>
+        WindowState = WindowState == WindowState.Maximized
+            ? WindowState.Normal
+            : WindowState.Maximized;
+
+    /// <summary>
+    /// Collapses the sidebar down to its icons, mirroring btn-toggle-sidebar.
+    /// The column width is animated rather than the border, so the page gets the
+    /// reclaimed space back immediately.
+    /// </summary>
+    private void OnToggleSidebarClick(object sender, RoutedEventArgs e)
+    {
+        _sidebarCollapsed = !_sidebarCollapsed;
+
+        // ColumnDefinition.Width is a GridLength, which DoubleAnimation cannot
+        // drive, so the rail is resized with a plain assignment instead.
+        SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 64 : 196);
+
+        // Icon mode: the labels disappear rather than getting clipped.
+        var labels = new[] { NavLabel0, NavLabel1, NavLabel2, NavLabel3, NavLabel4 };
+        foreach (var label in labels)
+        {
+            label.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        // The backend row holds the "Native" badge, which cannot shrink into
+        // 64px without clipping, so icon mode drops the whole footer block
+        // rather than leaving a truncated badge behind.
+        FooterBackendRow.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+        FooterTagline.Visibility = _sidebarCollapsed ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>
+    /// The status pill doubles as btn-header-console: it opens the same drawer the
+    /// chevron toggles, which is how the Tauri build wires header-task-dot.
+    /// </summary>
+    private void OnStatusPillClick(object sender, RoutedEventArgs e) =>
+        OnDrawerToggle(sender, e);
+
+    private void OnQuickNewProjectClick(object sender, RoutedEventArgs e)
+    {
+        if (DataContext is not MainWindowViewModel shell) return;
+
+        if (_services.GetRequiredService<WorkspaceViewModel>() is not { } workspace) return;
+
+        // Jump to the dashboard, where "打开 / 初始化工程" is the entry point for
+        // creating a project. The Tauri build does the same thing via a prompt.
+        NavList.SelectedIndex = 0;
+        Navigate("workspace");
+        shell.StatusText = "就绪";
+        workspace.RefreshProjectCommand.Execute(null);
     }
 
     /// <summary>
@@ -108,6 +177,14 @@ public partial class MainWindow : Window
         }
 
         var dark = ThemeManager.IsDark;
+
+        // Tauri swaps a moon for a sun once the dark theme is active, so the
+        // affordance always shows where the click will take you.
+        if (ThemeGlyph != null)
+        {
+            ThemeGlyph.Data = (Geometry)FindResource(dark ? "IconSun" : "IconMoon");
+        }
+
         var w = ActualWidth;
         var h = ActualHeight;
 
@@ -171,6 +248,22 @@ public partial class MainWindow : Window
     /// Re-paints the backdrop after a light/dark switch, because the macaron
     /// palette is generated in code rather than stored in the dictionary.
     /// </summary>
+    /// <summary>
+    /// #console-progress-wrap stays hidden until a task reports progress, then
+    /// shows a 96px track whose fill is the reported percentage.
+    /// </summary>
+    private void UpdateConsoleProgress(MainWindowViewModel vm)
+    {
+        if (ConsoleProgressWrap is null || ConsoleProgressBar is null) return;
+
+        var percent = Math.Clamp(vm.TaskProgress, 0, 100);
+        var running = vm.ActiveTaskId != 0;
+
+        ConsoleProgressWrap.Visibility = running || percent > 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ConsoleProgressBar.Width = 96d * percent / 100d;
+    }
     public void RefreshBackdrop() => ApplyMacarons();
 
     /// <summary>
@@ -182,7 +275,10 @@ public partial class MainWindow : Window
     {
         _drawerExpanded = !_drawerExpanded;
         LogScroll.Visibility = _drawerExpanded ? Visibility.Visible : Visibility.Collapsed;
-        DrawerToggle.Content = _drawerExpanded ? "\u25BE" : "\u25B4";
+
+        // Chevron points up while collapsed (expand affordance) and down once
+        // the drawer is open, matching #btn-toggle-console in the web build.
+        DrawerChevron.Data = (Geometry)FindResource(_drawerExpanded ? "IconChevronDown" : "IconChevronUp");
     }
 
     private void OnNavSelectionChanged(object sender, SelectionChangedEventArgs e)

@@ -16,6 +16,12 @@ public partial class MainWindowViewModel : ObservableObject
     [ObservableProperty] private bool _isDarkTheme;
     [ObservableProperty] private string _statusText = "就绪";
     [ObservableProperty] private int _taskProgress;
+    /// <summary>
+    /// The console badge reads 空闲 while nothing is running, which is a
+    /// different string from the header status pill ("就绪"). Tauri keeps the
+    /// two independent, so they are separate properties here too.
+    /// </summary>
+    [ObservableProperty] private string _consoleStatus = "空闲";
     [ObservableProperty] private ulong _activeTaskId;
 
     public ObservableCollection<string> LogLines { get; } = [];
@@ -78,12 +84,17 @@ public partial class MainWindowViewModel : ObservableObject
             case "started":
                 ActiveTaskId = evt.TaskId;
                 StatusText = evt.Title ?? "任务运行中...";
+                ConsoleStatus = evt.Title ?? "运行中";
                 TaskProgress = 0;
                 AppendLog($"[INFO] 启动任务 #{evt.TaskId}: {evt.Title}");
                 break;
             case "progress":
                 TaskProgress = evt.Percent ?? TaskProgress;
-                if (!string.IsNullOrWhiteSpace(evt.Stage)) StatusText = evt.Stage;
+                if (!string.IsNullOrWhiteSpace(evt.Stage))
+                {
+                    StatusText = evt.Stage;
+                    ConsoleStatus = evt.Stage;
+                }
                 break;
             case "log":
                 AppendLog($"[{evt.Level ?? "INFO"}] {evt.Message}");
@@ -91,16 +102,19 @@ public partial class MainWindowViewModel : ObservableObject
             case "completed":
                 TaskProgress = 100;
                 ActiveTaskId = 0;
+                ConsoleStatus = "空闲";
                 StatusText = evt.Summary ?? "已完成";
                 AppendLog($"[OK] {evt.Summary}");
                 break;
             case "failed":
                 ActiveTaskId = 0;
+                ConsoleStatus = "空闲";
                 StatusText = $"失败: {evt.Error}";
                 AppendLog($"[ERROR] {evt.Error}");
                 break;
             case "cancelled":
                 ActiveTaskId = 0;
+                ConsoleStatus = "空闲";
                 StatusText = "任务已取消";
                 AppendLog($"[WARN] 任务 #{evt.TaskId} 已取消");
                 break;
