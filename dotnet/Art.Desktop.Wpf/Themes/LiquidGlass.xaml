@@ -500,9 +500,13 @@
 
     <!-- ======================= Scrollbar ======================= -->
     <!-- 6px thumb, rounded, rgba(100,116,139,.30) -> .55 on hover. -->
+    <!-- Implicit style: TextBox and ListBox grow their own ScrollBars from the
+         default theme, which is why the JSON pane kept a bright system scrollbar.
+         The orientation triggers below keep the bar slim on both axes. -->
     <Style x:Key="SlimScrollBar" TargetType="ScrollBar">
         <Setter Property="Width" Value="8" />
         <Setter Property="Background" Value="Transparent" />
+
         <Setter Property="Template">
             <Setter.Value>
                 <ControlTemplate TargetType="ScrollBar">
@@ -522,9 +526,15 @@
                 </ControlTemplate>
             </Setter.Value>
         </Setter>
+        <Style.Triggers>
+            <Trigger Property="Orientation" Value="Horizontal">
+                <Setter Property="Width" Value="Auto" />
+                <Setter Property="Height" Value="8" />
+            </Trigger>
+        </Style.Triggers>
     </Style>
 
-
+    <Style TargetType="ScrollBar" BasedOn="{StaticResource SlimScrollBar}" />
     <!-- ============ Suffix-free keys are supplied by ThemeManager ============
          Controls bind these with DynamicResource, but they are deliberately NOT
          declared in this dictionary. ThemeManager.Apply() copies the Light or
