@@ -1,7 +1,7 @@
 <!--
   Page: 工作台 (dashboard), mirroring Tauri #page-workspace:
-  a title row with search + new-project, three glass stat cards, a project
-  card grid, and the amber hint strip. The image pipeline lives on ImagesPage.
+  a title row with search + open-root + new-project, three clickable glass stat cards,
+  a private project list with clear action hierarchy, and the amber hint strip.
 -->
 <Page
     x:Class="Art.Desktop.Shell.Views.WorkspacePage"
@@ -15,9 +15,9 @@
 
         <Style x:Key="PillButton" TargetType="Button">
             <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, Segoe UI" />
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="Template">
@@ -27,7 +27,7 @@
                                 Background="{DynamicResource GlassPillBrush}"
                                 BorderBrush="{DynamicResource HairlineBrush}"
                                 BorderThickness="1"
-                                CornerRadius="999"
+                                CornerRadius="8"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center"
@@ -36,6 +36,43 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavActiveBrush}" />
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.78" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- Subtle ghost-danger button so Delete never competes visually with primary Enter -->
+        <Style x:Key="SubtleDangerButton" TargetType="Button">
+            <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, Segoe UI" />
+            <Setter Property="FontSize" Value="11.5" />
+            <Setter Property="FontWeight" Value="Medium" />
+            <Setter Property="Foreground" Value="{DynamicResource TextMutedBrush}" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="10,0" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg"
+                                Background="Transparent"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                SnapsToDevicePixels="True">
+                            <ContentPresenter Margin="{TemplateBinding Padding}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="#18EF4444" />
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="#40EF4444" />
+                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="Bg" Property="Opacity" Value="0.75" />
@@ -46,14 +83,25 @@
             </Setter>
         </Style>
 
+        <Style x:Key="ClickableStatCard" TargetType="Border" BasedOn="{StaticResource GlassPanel}">
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Padding" Value="16,12" />
+            <Setter Property="CornerRadius" Value="16" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
     </Page.Resources>
 
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
         </Grid.RowDefinitions>
 
         <!-- ============ Title row ============ -->
@@ -68,28 +116,32 @@
                            FontSize="15"
                            FontWeight="SemiBold"
                            Foreground="{DynamicResource TextPrimaryBrush}" />
-                <TextBlock Text="管理工程目录（INPUT / WORKSPACE / OUT），点击卡片直接进入处理"
-                           FontSize="11"
+                <TextBlock FontSize="11"
                            Margin="0,2,0,0"
-                           Foreground="{DynamicResource TextMutedBrush}" />
+                           TextTrimming="CharacterEllipsis"
+                           Foreground="{DynamicResource TextMutedBrush}">
+                    <Run Text="私有工程目录：" /><Run Text="{Binding ProjectsRoot, Mode=OneWay}" FontFamily="JetBrains Mono, Consolas" />
+                </TextBlock>
             </StackPanel>
 
             <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                 <Border Background="{DynamicResource GlassPillBrush}"
                         BorderBrush="{DynamicResource HairlineBrush}"
                         BorderThickness="1"
-                        CornerRadius="999"
-                        Height="28"
+                        CornerRadius="8"
+                        Height="32"
                         Width="176"
                         Margin="0,0,8,0">
                     <Grid Margin="10,0">
-                        <TextBlock Text="搜索工程…"
-                                   FontSize="11"
+                        <TextBlock x:Name="SearchPlaceholder"
+                                   Text="搜索工程…"
+                                   FontSize="11.5"
                                    VerticalAlignment="Center"
                                    Foreground="{DynamicResource TextMutedBrush}"
                                    IsHitTestVisible="False" />
                         <TextBox x:Name="SearchBox"
-                                 FontSize="11"
+                                 Text="{Binding SearchQuery, UpdateSourceTrigger=PropertyChanged}"
+                                 FontSize="11.5"
                                  VerticalContentAlignment="Center"
                                  Background="Transparent"
                                  BorderThickness="0"
@@ -98,16 +150,23 @@
                                  TextChanged="OnSearchChanged" />
                     </Grid>
                 </Border>
-                <Button Content="打开 / 初始化工程"
-                        Style="{StaticResource PrimaryButton}"
-                        Height="28"
-                        FontSize="11"
+                <Button Content="打开工程根目录"
+                        Style="{StaticResource PillButton}"
+                        Height="32"
                         Padding="12,0"
-                        Command="{Binding InitOrOpenProjectCommand}" />
+                        Margin="0,0,8,0"
+                        ToolTip="在资源管理器中打开应用私有工程目录"
+                        Click="OnOpenProjectsRootClick" />
+                <Button Content="+ 新建工程"
+                        Style="{StaticResource PrimaryButton}"
+                        Height="32"
+                        FontSize="11.5"
+                        Padding="14,0"
+                        Click="OnNewProjectClick" />
             </StackPanel>
         </Grid>
 
-        <!-- ============ Stat cards ============ -->
+        <!-- ============ Clickable stat cards (jump straight to Stage 1/2/3) ============ -->
         <Grid Grid.Row="1" Margin="0,0,0,14">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -117,14 +176,16 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Style="{StaticResource GlassPanel}" Padding="16,12" CornerRadius="16">
+            <Border Grid.Column="0" Style="{StaticResource ClickableStatCard}"
+                    ToolTip="点击进入「输入文件」"
+                    MouseLeftButtonUp="OnStatInputClick">
                 <Grid>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="输入文件" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                         <TextBlock Text="{Binding InputFiles.Count}" FontSize="19" FontWeight="Bold"
                                    Margin="0,1,0,0" Foreground="{DynamicResource TextPrimaryBrush}" />
                     </StackPanel>
-                    <Border Width="36" Height="36" CornerRadius="999"
+                    <Border Width="36" Height="36" CornerRadius="10"
                             HorizontalAlignment="Right" VerticalAlignment="Center"
                             Background="{DynamicResource TagErofsBg}">
                         <TextBlock Text="▦" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -133,14 +194,16 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="2" Style="{StaticResource GlassPanel}" Padding="16,12" CornerRadius="16">
+            <Border Grid.Column="2" Style="{StaticResource ClickableStatCard}"
+                    ToolTip="点击进入「工作区分区」"
+                    MouseLeftButtonUp="OnStatWorkspaceClick">
                 <Grid>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="工作区分区" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                         <TextBlock Text="{Binding Partitions.Count}" FontSize="19" FontWeight="Bold"
                                    Margin="0,1,0,0" Foreground="{DynamicResource TextPrimaryBrush}" />
                     </StackPanel>
-                    <Border Width="36" Height="36" CornerRadius="999"
+                    <Border Width="36" Height="36" CornerRadius="10"
                             HorizontalAlignment="Right" VerticalAlignment="Center"
                             Background="{DynamicResource TagPayloadBg}">
                         <TextBlock Text="≡" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -149,14 +212,16 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Column="4" Style="{StaticResource GlassPanel}" Padding="16,12" CornerRadius="16">
+            <Border Grid.Column="4" Style="{StaticResource ClickableStatCard}"
+                    ToolTip="点击进入「合成 Super / 输出产物」"
+                    MouseLeftButtonUp="OnStatOutputClick">
                 <Grid>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="已生成产物" FontSize="11" Foreground="{DynamicResource TextMutedBrush}" />
                         <TextBlock Text="{Binding OutputFiles.Count}" FontSize="19" FontWeight="Bold"
                                    Margin="0,1,0,0" Foreground="{DynamicResource TextPrimaryBrush}" />
                     </StackPanel>
-                    <Border Width="36" Height="36" CornerRadius="999"
+                    <Border Width="36" Height="36" CornerRadius="10"
                             HorizontalAlignment="Right" VerticalAlignment="Center"
                             Background="{DynamicResource TagBootBg}">
                         <TextBlock Text="✓" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -166,49 +231,125 @@
             </Border>
         </Grid>
 
-        <!-- ============ Current project card ============ -->
-        <Border Grid.Row="2" Style="{StaticResource GlassPanel}" Padding="16,14" CornerRadius="16"
-                Margin="0,0,0,14">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto" />
-                    <ColumnDefinition Width="*" />
-                    <ColumnDefinition Width="Auto" />
-                </Grid.ColumnDefinitions>
+        <!-- ============ Private projects list ============ -->
+        <Grid Grid.Row="2" Margin="0,0,0,12">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <ItemsControl ItemsSource="{Binding FilteredProjects}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Style="{StaticResource GlassPanel}" Padding="14,12" CornerRadius="14" Margin="0,0,0,10">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
 
-                <Border Grid.Column="0" Width="38" Height="38" CornerRadius="12"
-                        Background="{DynamicResource TagErofsBg}" VerticalAlignment="Center"
-                        Margin="0,0,12,0">
-                    <TextBlock Text="📁" FontSize="16" HorizontalAlignment="Center" VerticalAlignment="Center" />
-                </Border>
+                                    <Border Grid.Column="0" Width="36" Height="36" CornerRadius="10"
+                                            Background="{DynamicResource TagErofsBg}" VerticalAlignment="Center"
+                                            Margin="0,0,12,0">
+                                        <TextBlock Text="📁" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Border>
 
-                <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                    <TextBlock Text="{Binding ProjectName}" FontSize="13" FontWeight="SemiBold"
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="0,0,12,0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="{Binding Name}" FontSize="13" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       VerticalAlignment="Center" />
+                                            <Border Background="{DynamicResource TagErofsBg}"
+                                                    CornerRadius="6"
+                                                    Padding="7,1"
+                                                    Margin="8,0,0,0"
+                                                    VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                <Setter Property="Visibility" Value="Visible" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="当前工程" FontSize="10" FontWeight="SemiBold"
+                                                           Foreground="{DynamicResource TagErofsFg}" />
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock FontSize="10.5" Margin="0,3,0,0"
+                                                   Foreground="{DynamicResource TextMutedBrush}">
+                                            <Run Text="输入 " /><Run Text="{Binding InputCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                            <Run Text=" · 分区 " /><Run Text="{Binding PartitionCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                            <Run Text=" · 产物 " /><Run Text="{Binding OutputCount, Mode=OneWay}" FontWeight="SemiBold" />
+                                        </TextBlock>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Button Style="{StaticResource PrimaryButton}"
+                                                Height="28" FontSize="11.5" Padding="14,0" Margin="0,0,6,0"
+                                                Tag="{Binding}"
+                                                Click="OnEnterProjectClick">
+                                            <Button.Content>
+                                                <TextBlock>
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="切换并进入" />
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                    <Setter Property="Text" Value="继续处理" />
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </Button.Content>
+                                        </Button>
+                                        <Button Content="打开目录"
+                                                Style="{StaticResource PillButton}"
+                                                Height="28" Padding="10,0" Margin="0,0,4,0"
+                                                Tag="{Binding}"
+                                                Click="OnOpenProjectFolderClick" />
+                                        <Button Content="删除"
+                                                Style="{StaticResource SubtleDangerButton}"
+                                                Height="28" Padding="8,0"
+                                                Tag="{Binding}"
+                                                ToolTip="永久删除此私有工程"
+                                                Click="OnDeleteProjectClick" />
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ScrollViewer>
+
+            <!-- Empty state when no private projects exist -->
+            <Border x:Name="EmptyProjectsCard"
+                    Style="{StaticResource GlassPanel}"
+                    Padding="24,22"
+                    CornerRadius="16"
+                    VerticalAlignment="Top"
+                    Visibility="Collapsed">
+                <StackPanel HorizontalAlignment="Center">
+                    <TextBlock Text="应用私有目录中还没有工程"
+                               FontSize="13.5" FontWeight="SemiBold"
+                               HorizontalAlignment="Center"
                                Foreground="{DynamicResource TextPrimaryBrush}" />
-                    <TextBlock Text="{Binding ProjectRoot}" FontSize="10.5" Margin="0,2,0,0"
-                               FontFamily="JetBrains Mono, Consolas"
-                               TextTrimming="CharacterEllipsis"
+                    <TextBlock Text="点击下方按钮输入工程名，将自动在应用私有目录下初始化 INPUT / WORKSPACE / OUT。"
+                               FontSize="11.5" Margin="0,4,0,14"
+                               HorizontalAlignment="Center"
                                Foreground="{DynamicResource TextMutedBrush}" />
-                </StackPanel>
-
-                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="{DynamicResource TagNeutralBg}" CornerRadius="999"
-                            Padding="9,3" Margin="0,0,8,0">
-                        <TextBlock FontSize="10" Foreground="{DynamicResource TagNeutralFg}">
-                            <Run Text="INPUT " /><Run Text="{Binding InputFiles.Count, Mode=OneWay}" /><Run Text=" · WORKSPACE " /><Run Text="{Binding Partitions.Count, Mode=OneWay}" />
-                        </TextBlock>
-                    </Border>
-                    <Button Content="进入"
+                    <Button Content="+ 新建第一个工程"
                             Style="{StaticResource PrimaryButton}"
-                            Height="26" FontSize="11" Padding="14,0"
-                            Click="OnEnterProjectClick" />
+                            Height="32" Padding="18,0"
+                            HorizontalAlignment="Center"
+                            Click="OnNewProjectClick" />
                 </StackPanel>
-            </Grid>
-        </Border>
+            </Border>
+        </Grid>
 
         <!-- ============ Amber hint strip ============ -->
         <Border Grid.Row="3" Style="{StaticResource GlassPanel}" Padding="16,10" CornerRadius="16"
-                VerticalAlignment="Top">
+                VerticalAlignment="Bottom">
             <StackPanel Orientation="Horizontal">
                 <TextBlock Text="ⓘ" FontSize="13" Margin="0,0,8,0" VerticalAlignment="Top"
                            Foreground="{DynamicResource TagPayloadFg}" />
@@ -216,8 +357,8 @@
                            Foreground="{DynamicResource TextSecondaryBrush}">
                     <Run Text="提示：" FontWeight="SemiBold" />
                     <Run Text="请勿删除 " />
-                    <Run Text="工程目录/configs" FontFamily="JetBrains Mono, Consolas" FontWeight="SemiBold" />
-                    <Run Text=" 文件夹（打包所需分区上下文均在此处）；建议使用英文与数字命名工程。" />
+                    <Run Text="工程目录/WORKSPACE/config" FontFamily="JetBrains Mono, Consolas" FontWeight="SemiBold" />
+                    <Run Text=" 文件夹（打包所需分区上下文与原始 Boot 备份均在此处）；建议使用英文与数字命名工程。" />
                 </TextBlock>
             </StackPanel>
         </Border>

@@ -15,7 +15,7 @@ public partial class App : Application
     public App()
     {
         var sc = new ServiceCollection();
-        var settingsPath = Path.Combine(AppContext.BaseDirectory, "art-res", "ui-settings.json");
+        var settingsPath = Path.Combine(AppContext.BaseDirectory, "art_settings.json");
 
         sc.AddSingleton<ArtCoreClient>();
         sc.AddSingleton(sp => new MainWindowViewModel(

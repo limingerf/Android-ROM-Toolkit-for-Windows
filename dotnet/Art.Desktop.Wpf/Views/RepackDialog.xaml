@@ -1,0 +1,170 @@
+<Window x:Class="Art.Desktop.Shell.Views.RepackDialog"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="分区回包参数配置"
+        Width="480"
+        SizeToContent="Height"
+        WindowStartupLocation="CenterOwner"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        ShowInTaskbar="False"
+        FontFamily="Inter, Microsoft YaHei UI, Segoe UI">
+    <Border Background="{DynamicResource GlassPanelBrush}"
+            BorderBrush="{DynamicResource HairlineBrush}"
+            BorderThickness="1"
+            CornerRadius="16"
+            Margin="12"
+            Padding="22,20">
+        <Border.Effect>
+            <DropShadowEffect BlurRadius="24" Direction="270" Opacity="0.24" ShadowDepth="8" Color="#0F172A" />
+        </Border.Effect>
+        <StackPanel>
+            <TextBlock Text="分区回包参数配置"
+                       FontSize="15"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}" />
+            <TextBlock x:Name="TargetSummaryText"
+                       FontSize="11.5"
+                       TextWrapping="Wrap"
+                       Margin="0,4,0,16"
+                       Foreground="{DynamicResource TextMutedBrush}" />
+
+            <!-- Row 1: FS Type + Output Format -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="12" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="文件系统类型" Style="{StaticResource FieldLabelText}" />
+                    <ComboBox x:Name="FsTypeBox"
+                              Style="{StaticResource GlassComboBox}"
+                              Height="34"
+                              ItemsSource="{Binding FsTypes}"
+                              SelectedItem="{Binding RepackFsType, Mode=TwoWay}"
+                              SelectionChanged="OnOptionChanged" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="2">
+                    <TextBlock Text="输出格式" Style="{StaticResource FieldLabelText}" />
+                    <ComboBox x:Name="OutputFormatBox"
+                              Style="{StaticResource GlassComboBox}"
+                              Height="34"
+                              ItemsSource="{Binding OutputFormats}"
+                              SelectedItem="{Binding RepackOutputFormat, Mode=TwoWay}"
+                              SelectionChanged="OnOptionChanged" />
+                </StackPanel>
+            </Grid>
+
+            <!-- Boot hint (only shown when FS == BOOT) -->
+            <Border x:Name="BootHintPanel"
+                    Background="{DynamicResource TagErofsBg}"
+                    CornerRadius="8"
+                    Padding="10,7"
+                    Margin="0,0,0,12"
+                    Visibility="Collapsed">
+                <TextBlock Text="BOOT / VENDOR_BOOT 模式将自动重打包 ramdisk 目录并还原原压缩格式，再由 magiskboot 生成镜像。"
+                           FontSize="11"
+                           TextWrapping="Wrap"
+                           Foreground="{DynamicResource TagErofsFg}" />
+            </Border>
+
+            <!-- EROFS Compression (only shown when FS == EROFS) -->
+            <StackPanel x:Name="ErofsGroup" Margin="0,0,0,12" Visibility="Collapsed">
+                <TextBlock Text="EROFS 压缩算法" Style="{StaticResource FieldLabelText}" />
+                <ComboBox Style="{StaticResource GlassComboBox}"
+                          Height="34"
+                          ItemsSource="{Binding ErofsCompressions}"
+                          SelectedItem="{Binding ErofsCompression, Mode=TwoWay}" />
+            </StackPanel>
+
+            <!-- Brotli Level (only shown when OutputFormat == dat.br) -->
+            <StackPanel x:Name="BrotliGroup" Margin="0,0,0,12" Visibility="Collapsed">
+                <TextBlock Text="Brotli 压缩级别 (1 - 11)" Style="{StaticResource FieldLabelText}" />
+                <TextBox x:Name="BrotliLevelBox"
+                         Style="{StaticResource GlassTextBox}"
+                         Height="34"
+                         Text="{Binding RepackBrotliLevel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+            </StackPanel>
+
+            <!-- Row 3: AVB Mode + FEC (FEC only shown when AVB != none) -->
+            <Grid Margin="0,0,0,12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <TextBlock Text="AVB 签名密钥模式" Style="{StaticResource FieldLabelText}" />
+                    <ComboBox x:Name="AvbModeBox"
+                              Style="{StaticResource GlassComboBox}"
+                              Height="34"
+                              ItemsSource="{Binding AvbKeyModes}"
+                              SelectedItem="{Binding AvbKeyMode, Mode=TwoWay}"
+                              SelectionChanged="OnOptionChanged" />
+                </StackPanel>
+
+                <CheckBox x:Name="FecCheckBox"
+                          Grid.Column="1"
+                          Style="{StaticResource GlassCheckBox}"
+                          Content="生成 AVB FEC"
+                          VerticalAlignment="Bottom"
+                          Margin="14,0,0,8"
+                          Visibility="Collapsed"
+                          Foreground="{DynamicResource TextPrimaryBrush}"
+                          IsChecked="{Binding RepackGenerateFec, Mode=TwoWay}" />
+            </Grid>
+
+            <!-- Custom PEM (only shown when AVB == custom) -->
+            <StackPanel x:Name="CustomPemPanel" Margin="0,0,0,12" Visibility="Collapsed">
+                <TextBlock Text="自定义 PEM 私钥路径" Style="{StaticResource FieldLabelText}" />
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="8" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <TextBox Grid.Column="0"
+                             Style="{StaticResource GlassTextBox}"
+                             Height="34"
+                             Text="{Binding RepackCustomPemPath, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                    <Button Grid.Column="2"
+                            Content="浏览…"
+                            Style="{StaticResource GlassButton}"
+                            Height="34"
+                            Padding="12,0"
+                            Click="OnBrowsePemClick" />
+                </Grid>
+            </StackPanel>
+
+            <TextBlock x:Name="ErrorText"
+                       FontSize="11"
+                       Margin="0,0,0,8"
+                       Foreground="{DynamicResource DangerBrush}"
+                       Visibility="Collapsed"
+                       TextWrapping="Wrap" />
+
+            <!-- Footer buttons -->
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        Margin="0,8,0,0">
+                <Button Content="取消"
+                        Style="{StaticResource GlassButton}"
+                        Height="32"
+                        Padding="16,0"
+                        Margin="0,0,8,0"
+                        Click="OnCancelClick" />
+                <Button x:Name="ConfirmButton"
+                        Content="开始回包"
+                        Style="{StaticResource PrimaryButton}"
+                        Height="32"
+                        Padding="18,0"
+                        Click="OnConfirmClick" />
+            </StackPanel>
+        </StackPanel>
+    </Border>
+</Window>

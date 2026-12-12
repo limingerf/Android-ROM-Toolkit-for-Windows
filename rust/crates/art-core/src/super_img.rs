@@ -3,14 +3,23 @@
 //! - 支持 A/B 槽位自动去重与 sparse/raw B 槽命名
 
 use crate::runner::run_command_streaming;
+use crate::sparse::SparseHeader;
 use crate::task::TaskContext;
 use crate::toolchain::ToolchainPaths;
 use crate::{ArtError, ArtResult};
 use art_fs_win::clear_readonly_and_remove;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+
+fn logical_image_size(path: &Path) -> ArtResult<u64> {
+    let mut f = File::open(path)?;
+    if let Ok(hdr) = SparseHeader::read_from(&mut f) {
+        return Ok(hdr.total_blks as u64 * hdr.blk_sz as u64);
+    }
+    Ok(path.metadata()?.len())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SuperBuildSpec {
@@ -96,6 +105,7 @@ pub async fn build_super_staged(
     }
 
     let mut seen_bases = BTreeSet::new();
+    let mut total_part_bytes: u64 = 0;
     for img_str in &spec.image_paths {
         let p = Path::new(img_str);
         if !p.is_file() {
@@ -111,7 +121,8 @@ pub async fn build_super_staged(
             ctx.log("WARN", format!("A/B 槽位自动去重，跳过重复项: {stem}"));
             continue;
         }
-        let img_len = p.metadata()?.len();
+        let img_len = logical_image_size(p)?;
+        total_part_bytes = total_part_bytes.saturating_add(img_len);
         if spec.ab_slots {
             args.extend([
                 "--partition".to_string(),
@@ -129,6 +140,17 @@ pub async fn build_super_staged(
                 format!("{base}={img_str}"),
             ]);
         }
+    }
+
+    if seen_bases.is_empty() {
+        let _ = clear_readonly_and_remove(&staging_dir);
+        return Err(ArtError::InvalidProject("未提供任何有效的分区镜像文件".into()));
+    }
+    if total_part_bytes > group_max {
+        let _ = clear_readonly_and_remove(&staging_dir);
+        return Err(ArtError::InvalidProject(format!(
+            "分区总大小 ({total_part_bytes} bytes) 超出 Super 分区组容量上限 ({group_max} bytes)，请增大 Super 大小"
+        )));
     }
 
     if spec.sparse {

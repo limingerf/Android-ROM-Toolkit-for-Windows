@@ -54,6 +54,8 @@ pub struct PartitionMetaInfo {
     pub fs_type: String,
     pub original_size_bytes: u64,
     pub mount_point: String,
+    #[serde(default)]
+    pub source_image_path: Option<String>,
 }
 
 impl ProjectLayout {

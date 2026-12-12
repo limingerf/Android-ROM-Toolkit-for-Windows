@@ -40,5 +40,7 @@ dotnet/**/obj/
 *.user
 .vs/
 
-# Packaging output
+# Packaging & runtime output
 dist/
+projects/
+art_settings.json

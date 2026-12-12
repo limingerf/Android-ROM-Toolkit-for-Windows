@@ -7,6 +7,32 @@ namespace Art.Interop;
 
 public sealed class ArtCoreClient : IDisposable
 {
+    static ArtCoreClient()
+    {
+        NativeLibrary.SetDllImportResolver(typeof(NativeMethods).Assembly, (libraryName, _, _) =>
+        {
+            if (!string.Equals(libraryName, "art_core", StringComparison.OrdinalIgnoreCase))
+            {
+                return IntPtr.Zero;
+            }
+            var baseDir = AppContext.BaseDirectory;
+            string[] candidates =
+            [
+                Path.Combine(baseDir, "art-res", "runtime", "art_core.dll"),
+                Path.Combine(baseDir, "art-res", "art_core.dll"),
+                Path.Combine(baseDir, "art_core.dll"),
+            ];
+            foreach (var path in candidates)
+            {
+                if (File.Exists(path) && NativeLibrary.TryLoad(path, out var handle))
+                {
+                    return handle;
+                }
+            }
+            return IntPtr.Zero;
+        });
+    }
+
     private static event Action<TaskEvent>? OnNativeEvent;
     public event Action<TaskEvent>? TaskEventReceived;
 

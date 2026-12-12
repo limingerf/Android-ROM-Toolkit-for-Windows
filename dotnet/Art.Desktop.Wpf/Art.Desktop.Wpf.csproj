@@ -6,7 +6,11 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <AssemblyName>art</AssemblyName>
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
   </PropertyGroup>
+  <ItemGroup>
+    <Resource Include="Assets\app.ico" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="8.0.1" />
     <ProjectReference Include="..\Art.Interop\Art.Interop.csproj" />
@@ -22,7 +26,8 @@
   <PropertyGroup>
     <RustProfile Condition="'$(Configuration)' == 'Release'">release</RustProfile>
     <RustProfile Condition="'$(Configuration)' != 'Release'">debug</RustProfile>
-    <RustTargetDir>$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\rust\target\$(RustProfile)'))</RustTargetDir>
+    <RustTargetDir Condition="'$(CARGO_TARGET_DIR)' != ''">$([System.IO.Path]::GetFullPath('$(CARGO_TARGET_DIR)\$(RustProfile)'))</RustTargetDir>
+    <RustTargetDir Condition="'$(RustTargetDir)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildThisFileDirectory)..\..\rust\target\$(RustProfile)'))</RustTargetDir>
   </PropertyGroup>
 
   <ItemGroup>

@@ -1,4 +1,5 @@
 pub mod avb;
+pub mod cpio;
 pub mod dat;
 pub mod detect;
 pub mod metadata;

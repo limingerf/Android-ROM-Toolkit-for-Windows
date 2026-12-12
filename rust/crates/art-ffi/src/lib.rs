@@ -97,7 +97,18 @@ unsafe fn read_c_str(ptr: *const c_char) -> Result<String, String> {
 
 fn resolve_toolchain_from_settings(settings_path: &str) -> ToolchainPaths {
     let sp = PathBuf::from(settings_path);
-    let art_res = sp.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("art-res"));
+    let parent = sp.parent().map(|p| p.to_path_buf()).unwrap_or_else(|| PathBuf::from("."));
+    let art_res = if parent
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("art-res"))
+    {
+        parent
+    } else if parent.join("art-res").is_dir() {
+        parent.join("art-res")
+    } else {
+        parent
+    };
     let (cfg, _) = load_settings_resilient(&sp);
     ToolchainPaths::resolve(&art_res, Some(&cfg.windows_tools_dir), Some(&cfg.backend))
 }

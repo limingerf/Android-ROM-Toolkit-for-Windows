@@ -39,6 +39,13 @@ public sealed record PartitionItem(
 )
 {
     public string DisplayLabel => $"{Name} ({DetectedFs})";
+    public string MetadataStatus => (HasFsconfig, HasContexts) switch
+    {
+        (true, true) => "完整 (fs+ctx)",
+        (true, false) => "仅 fsconfig",
+        (false, true) => "仅 contexts",
+        _ => "待补齐"
+    };
 }
 
 public sealed record OutputFileItem(

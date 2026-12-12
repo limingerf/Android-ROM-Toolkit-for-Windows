@@ -4,9 +4,30 @@
 
 use crate::task::TaskContext;
 use crate::{ArtError, ArtResult};
+use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, Cursor, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PayloadPartitionSummary {
+    pub name: String,
+    pub size_bytes: u64,
+    pub operations_count: usize,
+}
+
+pub fn list_payload_partitions(payload_path: &Path) -> ArtResult<Vec<PayloadPartitionSummary>> {
+    let archive = parse_payload(payload_path)?;
+    Ok(archive
+        .partitions
+        .into_iter()
+        .map(|p| PayloadPartitionSummary {
+            name: p.name,
+            size_bytes: p.size,
+            operations_count: p.operations.len(),
+        })
+        .collect())
+}
 
 #[derive(Debug, Clone)]
 pub struct PayloadOp {
@@ -225,12 +246,26 @@ pub fn extract_payload(
             out.set_len(part.size)?;
         }
 
+        let zero_chunk = vec![0u8; 1024 * 1024];
         for op in &part.operations {
             if ctx.is_cancelled() {
                 return Err(ArtError::Cancelled);
             }
+            // 6: ZERO, 7: DISCARD — 流式写零，避免大分区分配数百 MB 临时零缓冲
+            if op.op_type == 6 || op.op_type == 7 {
+                for &(start_blk, num_blks) in &op.dst_extents {
+                    out.seek(SeekFrom::Start(start_blk * archive.block_size))?;
+                    let mut remaining = num_blks * archive.block_size;
+                    while remaining > 0 {
+                        let to_write = remaining.min(zero_chunk.len() as u64) as usize;
+                        out.write_all(&zero_chunk[..to_write])?;
+                        remaining -= to_write as u64;
+                    }
+                }
+                continue;
+            }
             let decoded: Vec<u8> = match op.op_type {
-                // 0: REPLACE, 1: REPLACE_BZ, 6: ZERO, 8: REPLACE_XZ, 14: ZSTD
+                // 0: REPLACE, 1: REPLACE_BZ, 8: REPLACE_XZ, 14: ZSTD
                 0 => {
                     let mut raw = vec![0u8; op.data_length as usize];
                     reader.seek(SeekFrom::Start(archive.data_base_offset + op.data_offset))?;
@@ -245,10 +280,6 @@ pub fn extract_payload(
                     let mut buf = Vec::new();
                     dec.read_to_end(&mut buf)?;
                     buf
-                }
-                6 => {
-                    let total_blks: u64 = op.dst_extents.iter().map(|(_, n)| *n).sum();
-                    vec![0u8; (total_blks * archive.block_size) as usize]
                 }
                 8 => {
                     let mut compressed = vec![0u8; op.data_length as usize];

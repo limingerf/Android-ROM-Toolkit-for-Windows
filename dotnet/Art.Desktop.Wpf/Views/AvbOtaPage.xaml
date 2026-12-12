@@ -25,11 +25,23 @@
                                Margin="0,3,0,16" />
 
                     <TextBlock Text="目标镜像路径" Style="{StaticResource FieldLabelText}" />
-                    <TextBox Style="{StaticResource GlassTextBox}"
-                             Height="32"
-                             VerticalContentAlignment="Center"
-                             Margin="0,0,0,12"
-                             Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 Style="{StaticResource GlassTextBox}"
+                                 Height="32"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding ImagePath, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button Grid.Column="2"
+                                Style="{StaticResource GlassButton}"
+                                Content="浏览…"
+                                Height="32"
+                                Click="OnBrowseImageClick" />
+                    </Grid>
 
                     <Grid Margin="0,0,0,12">
                         <Grid.ColumnDefinitions>
@@ -54,13 +66,25 @@
                         </StackPanel>
                     </Grid>
 
-                    <TextBlock Text="自定义 PEM 密钥路径（仅 custom 模式需要）"
+                    <TextBlock Text="自定义 PEM 密钥路径（custom 模式或 OTA 修补使用）"
                                Style="{StaticResource FieldLabelText}" />
-                    <TextBox Style="{StaticResource GlassTextBox}"
-                             Height="32"
-                             VerticalContentAlignment="Center"
-                             Margin="0,0,0,12"
-                             Text="{Binding CustomPemPath, UpdateSourceTrigger=PropertyChanged}" />
+                    <Grid Margin="0,0,0,12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="8" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <TextBox Grid.Column="0"
+                                 Style="{StaticResource GlassTextBox}"
+                                 Height="32"
+                                 VerticalContentAlignment="Center"
+                                 Text="{Binding CustomPemPath, UpdateSourceTrigger=PropertyChanged}" />
+                        <Button Grid.Column="2"
+                                Style="{StaticResource GlassButton}"
+                                Content="浏览…"
+                                Height="32"
+                                Click="OnBrowsePemClick" />
+                    </Grid>
 
                     <CheckBox Style="{StaticResource GlassCheckBox}"
                               Content="生成 AVB 内嵌 FEC"
@@ -115,17 +139,37 @@
                         </Grid.ColumnDefinitions>
                         <StackPanel Grid.Column="0">
                             <TextBlock Text="输入 OTA ZIP" Style="{StaticResource FieldLabelText}" />
-                            <TextBox Style="{StaticResource GlassTextBox}"
-                                     Height="32"
-                                     VerticalContentAlignment="Center"
-                                     Text="{Binding InputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0" Style="{StaticResource GlassTextBox}"
+                                         Height="32"
+                                         VerticalContentAlignment="Center"
+                                         Text="{Binding InputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2" Style="{StaticResource GlassButton}"
+                                        Content="浏览…" Height="32"
+                                        Click="OnBrowseInputOtaClick" />
+                            </Grid>
                         </StackPanel>
                         <StackPanel Grid.Column="2">
                             <TextBlock Text="输出 OTA ZIP" Style="{StaticResource FieldLabelText}" />
-                            <TextBox Style="{StaticResource GlassTextBox}"
-                                     Height="32"
-                                     VerticalContentAlignment="Center"
-                                     Text="{Binding OutputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="6" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0" Style="{StaticResource GlassTextBox}"
+                                         Height="32"
+                                         VerticalContentAlignment="Center"
+                                         Text="{Binding OutputOtaZip, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2" Style="{StaticResource GlassButton}"
+                                        Content="另存…" Height="32"
+                                        Click="OnBrowseOutputOtaClick" />
+                            </Grid>
                         </StackPanel>
                     </Grid>
 

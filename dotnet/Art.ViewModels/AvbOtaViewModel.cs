@@ -18,6 +18,7 @@ public partial class AvbOtaViewModel : ObservableObject
 
     [ObservableProperty] private string _inputOtaZip = string.Empty;
     [ObservableProperty] private string _outputOtaZip = string.Empty;
+    [ObservableProperty] private string _otaCertPath = string.Empty;
     [ObservableProperty] private string _otaExtraArgs = string.Empty;
 
     public string[] KeyModes { get; } = ["none", "rsa2048", "rsa4096", "custom"];
@@ -26,6 +27,16 @@ public partial class AvbOtaViewModel : ObservableObject
     {
         _core = core;
         _settingsPath = settingsPath;
+    }
+
+    partial void OnImagePathChanged(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return;
+        var stem = System.IO.Path.GetFileNameWithoutExtension(value.Trim());
+        if (!string.IsNullOrWhiteSpace(stem))
+        {
+            PartitionName = stem;
+        }
     }
 
     [RelayCommand]
@@ -62,7 +73,7 @@ public partial class AvbOtaViewModel : ObservableObject
     {
         if (string.IsNullOrWhiteSpace(InputOtaZip) || string.IsNullOrWhiteSpace(OutputOtaZip)) return;
         var extra = OtaExtraArgs.Split(' ', StringSplitOptions.RemoveEmptyEntries).ToList();
-        var req = new OtaPatchRequest(InputOtaZip, OutputOtaZip, CustomPemPath, CustomPemPath, string.Empty, extra);
+        var req = new OtaPatchRequest(InputOtaZip, OutputOtaZip, CustomPemPath, CustomPemPath, OtaCertPath, extra);
         _ = _core.StartOtaPatch(req, _settingsPath);
     }
 }

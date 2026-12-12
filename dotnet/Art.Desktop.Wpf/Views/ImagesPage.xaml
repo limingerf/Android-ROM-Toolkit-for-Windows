@@ -31,8 +31,8 @@
                     <ControlTemplate TargetType="RadioButton">
                         <Border x:Name="Pill"
                                 Background="Transparent"
-                                CornerRadius="999"
-                                Padding="12,6">
+                                CornerRadius="8"
+                                Padding="12,5">
                             <ContentPresenter VerticalAlignment="Center" />
                         </Border>
                         <ControlTemplate.Triggers>
@@ -54,7 +54,7 @@
         <Style x:Key="StageBadge" TargetType="Border">
             <Setter Property="Width" Value="16" />
             <Setter Property="Height" Value="16" />
-            <Setter Property="CornerRadius" Value="999" />
+            <Setter Property="CornerRadius" Value="8" />
             <Setter Property="Background" Value="{DynamicResource TagNeutralBg}" />
             <Setter Property="Margin" Value="0,0,6,0" />
             <Style.Triggers>
@@ -88,9 +88,9 @@
         <!-- ============ Pill-shaped glass button (Tauri .glass-pill on <button>) ============ -->
         <Style x:Key="PillButton" TargetType="Button">
             <Setter Property="FontFamily" Value="Inter, Microsoft YaHei UI, Segoe UI" />
-            <Setter Property="FontSize" Value="11" />
+            <Setter Property="FontSize" Value="11.5" />
             <Setter Property="FontWeight" Value="Medium" />
-            <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+            <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
             <Setter Property="Cursor" Value="Hand" />
             <Setter Property="Padding" Value="12,0" />
             <Setter Property="Template">
@@ -100,7 +100,7 @@
                                 Background="{DynamicResource GlassPillBrush}"
                                 BorderBrush="{DynamicResource HairlineBrush}"
                                 BorderThickness="1"
-                                CornerRadius="999"
+                                CornerRadius="8"
                                 SnapsToDevicePixels="True">
                             <ContentPresenter Margin="{TemplateBinding Padding}"
                                               HorizontalAlignment="Center"
@@ -109,9 +109,10 @@
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bg" Property="Background" Value="{DynamicResource NavActiveBrush}" />
+                                <Setter TargetName="Bg" Property="BorderBrush" Value="{DynamicResource AccentBrush}" />
                             </Trigger>
                             <Trigger Property="IsPressed" Value="True">
-                                <Setter TargetName="Bg" Property="Opacity" Value="0.75" />
+                                <Setter TargetName="Bg" Property="Opacity" Value="0.78" />
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -178,8 +179,23 @@
                 <DataTrigger Binding="{Binding Format}" Value="BOOT">
                     <Setter Property="Background" Value="{DynamicResource TagBootBg}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="VENDOR_BOOT">
+                    <Setter Property="Background" Value="{DynamicResource TagBootBg}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Format}" Value="SUPER">
                     <Setter Property="Background" Value="{DynamicResource TagSuperBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="SPARSE">
+                    <Setter Property="Background" Value="{DynamicResource TagSuperBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="EXT4">
+                    <Setter Property="Background" Value="{DynamicResource TagErofsBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="F2FS">
+                    <Setter Property="Background" Value="{DynamicResource TagErofsBg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="VBMETA">
+                    <Setter Property="Background" Value="{DynamicResource TagPayloadBg}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -204,8 +220,23 @@
                 <DataTrigger Binding="{Binding Format}" Value="BOOT">
                     <Setter Property="Foreground" Value="{DynamicResource TagBootFg}" />
                 </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="VENDOR_BOOT">
+                    <Setter Property="Foreground" Value="{DynamicResource TagBootFg}" />
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Format}" Value="SUPER">
                     <Setter Property="Foreground" Value="{DynamicResource TagSuperFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="SPARSE">
+                    <Setter Property="Foreground" Value="{DynamicResource TagSuperFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="EXT4">
+                    <Setter Property="Foreground" Value="{DynamicResource TagErofsFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="F2FS">
+                    <Setter Property="Foreground" Value="{DynamicResource TagErofsFg}" />
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Format}" Value="VBMETA">
+                    <Setter Property="Foreground" Value="{DynamicResource TagPayloadFg}" />
                 </DataTrigger>
             </Style.Triggers>
         </Style>
@@ -220,7 +251,7 @@
                     <ControlTemplate TargetType="Button">
                         <Border x:Name="Chip"
                                 Background="Transparent"
-                                CornerRadius="999"
+                                CornerRadius="6"
                                 Padding="{TemplateBinding Padding}">
                             <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
                         </Border>
@@ -252,8 +283,8 @@
                     Background="{DynamicResource GlassPillBrush}"
                     BorderBrush="{DynamicResource HairlineBrush}"
                     BorderThickness="1"
-                    CornerRadius="999"
-                    Padding="4">
+                    CornerRadius="10"
+                    Padding="3">
                 <StackPanel Orientation="Horizontal">
                     <RadioButton x:Name="StageInput" GroupName="Stage"
                                  Style="{StaticResource StagePill}"
@@ -321,15 +352,18 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox Content="全选输入文件" IsChecked="True" IsThreeState="False"
-                                      Checked="OnSelectAllChecked" Unchecked="OnSelectAllChecked" />
-                            <TextBlock Text="{Binding InputFiles.Count, StringFormat='(已选 {0} 项)'}"
+                            <TextBlock Text="输入文件列表" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding InputFiles.Count, StringFormat='(共 {0} 项)'}"
                                        FontSize="11" Margin="8,0,0,0"
                                        Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            <Button Content="刷新" Style="{StaticResource PillButton}" Height="24" FontSize="10.5"
+                                    Padding="10,0" Margin="10,0,0,0"
+                                    Command="{Binding RefreshProjectCommand}" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="批量:" FontSize="11" VerticalAlignment="Center"
+                            <TextBlock Text="按类型:" FontSize="11" VerticalAlignment="Center"
                                        Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
                             <ComboBox x:Name="BatchTypeBox" Width="150" Height="26" FontSize="11"
                                       Style="{StaticResource GlassComboBox}" Margin="0,0,6,0">
@@ -340,7 +374,7 @@
                                 <ComboBoxItem Content="super.img" />
                             </ComboBox>
                             <Button Content="按类型提取" Style="{StaticResource PillButton}" Height="26" FontSize="11"
-                                    Padding="12,0" Command="{Binding UnpackSelectedInputCommand}" />
+                                    Padding="12,0" Click="OnBatchExtractClick" />
                         </StackPanel>
                     </Grid>
                 </Border>
@@ -362,7 +396,13 @@
                                 <ColumnDefinition Width="110" />
                                 <ColumnDefinition Width="90" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="1" Text="文件名" Style="{StaticResource HeadCell}" />
+                            <CheckBox Grid.Column="0"
+                                      Style="{StaticResource GlassCheckBox}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      ToolTip="全选 / 取消全选"
+                                      IsChecked="{Binding SelectAllInputs, Mode=TwoWay}" />
+                            <TextBlock Grid.Column="1" Text="文件名" Style="{StaticResource HeadCell}" Margin="12,0,0,0" />
                             <TextBlock Grid.Column="2" Text="识别格式" Style="{StaticResource HeadCell}" />
                             <TextBlock Grid.Column="3" Text="大小" Style="{StaticResource HeadCell}"
                                        HorizontalAlignment="Right" />
@@ -381,7 +421,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid Height="34">
+                                <Grid Height="36">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="40" />
                                         <ColumnDefinition Width="*" />
@@ -390,9 +430,11 @@
                                         <ColumnDefinition Width="90" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="□" FontSize="13"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextMutedBrush}" />
+                                    <CheckBox Grid.Column="0"
+                                              Style="{StaticResource GlassCheckBox}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay}" />
 
                                     <TextBlock Grid.Column="1" Text="{Binding DisplayName}" FontSize="12"
                                                VerticalAlignment="Center" Margin="12,0,0,0"
@@ -427,17 +469,18 @@
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <CheckBox Grid.Column="0" Content="Payload / super 提取后自动继续解包内部 IMG"
-                                  IsChecked="True" FontSize="11" VerticalAlignment="Center" />
+                        <TextBlock Grid.Column="0" Text="{Binding InputSelectionHint}"
+                                   FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button Content="转为 Sparse" Style="{StaticResource PillButton}" Height="27" FontSize="11"
+                            <Button Content="转为 Sparse" Style="{StaticResource PillButton}" Height="28" FontSize="11"
                                     Padding="12,0" Margin="0,0,6,0"
-                                    Command="{Binding ConvertSelectedSparseCommand}" />
-                            <Button Content="转为 RAW" Style="{StaticResource PillButton}" Height="27" FontSize="11"
+                                    Command="{Binding ConvertSelectedToSparseCommand}" />
+                            <Button Content="转为 RAW" Style="{StaticResource PillButton}" Height="28" FontSize="11"
                                     Padding="12,0" Margin="0,0,6,0"
-                                    Click="OnConvertRawClick" />
-                            <Button Content="提取所选" Style="{StaticResource PrimaryButton}" Height="27" FontSize="11"
+                                    Command="{Binding ConvertSelectedToRawCommand}" />
+                            <Button Content="{Binding UnpackButtonLabel}" Style="{StaticResource PrimaryButton}" Height="28" FontSize="11"
                                     Padding="14,0"
                                     Command="{Binding UnpackSelectedInputCommand}" />
                         </StackPanel>
@@ -466,8 +509,9 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox Content="全选工作区分区" IsThreeState="False" />
-                            <TextBlock Text="{Binding Partitions.Count, StringFormat='(已选 {0} 项)'}"
+                            <TextBlock Text="工作区分区列表" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding Partitions.Count, StringFormat='(共 {0} 项)'}"
                                        FontSize="11" Margin="8,0,0,0"
                                        Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
                         </StackPanel>
@@ -495,7 +539,13 @@
                                 <ColumnDefinition Width="140" />
                                 <ColumnDefinition Width="90" />
                             </Grid.ColumnDefinitions>
-                            <TextBlock Grid.Column="1" Text="分区名称" Style="{StaticResource HeadCell}" />
+                            <CheckBox Grid.Column="0"
+                                      Style="{StaticResource GlassCheckBox}"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center"
+                                      ToolTip="全选 / 取消全选"
+                                      IsChecked="{Binding SelectAllPartitions, Mode=TwoWay}" />
+                            <TextBlock Grid.Column="1" Text="分区名称" Style="{StaticResource HeadCell}" Margin="12,0,0,0" />
                             <TextBlock Grid.Column="2" Text="原文件系统" Style="{StaticResource HeadCell}" />
                             <TextBlock Grid.Column="3" Text="元数据" Style="{StaticResource HeadCell}" />
                             <TextBlock Grid.Column="4" Text="快捷操作" Style="{StaticResource HeadCell}"
@@ -512,7 +562,7 @@
                              ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                         <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <Grid Height="34">
+                                <Grid Height="36">
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="40" />
                                         <ColumnDefinition Width="*" />
@@ -521,9 +571,11 @@
                                         <ColumnDefinition Width="90" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="□" FontSize="13"
-                                               HorizontalAlignment="Center" VerticalAlignment="Center"
-                                               Foreground="{DynamicResource TextMutedBrush}" />
+                                    <CheckBox Grid.Column="0"
+                                              Style="{StaticResource GlassCheckBox}"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center"
+                                              IsChecked="{Binding IsSelected, Mode=TwoWay}" />
 
                                     <TextBlock Grid.Column="1" Text="{Binding Name}" FontSize="12"
                                                VerticalAlignment="Center" Margin="12,0,0,0"
@@ -538,15 +590,14 @@
                                                    Foreground="{DynamicResource TagNeutralFg}" />
                                     </Border>
 
-                                    <TextBlock Grid.Column="3" Text="{Binding HasContexts}" FontSize="11"
+                                    <TextBlock Grid.Column="3" Text="{Binding MetadataStatus}" FontSize="11"
                                                VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextSecondaryBrush}" />
 
-                                    <Button Grid.Column="4" Content="回包" Style="{StaticResource RowAction}"
+                                    <Button Grid.Column="4" Content="回包…" Style="{StaticResource RowAction}"
                                             HorizontalAlignment="Right" VerticalAlignment="Center"
                                             Foreground="{DynamicResource AccentBrush}"
-                                            Command="{Binding DataContext.RepackSelectedPartitionCommand,
-                                                      RelativeSource={RelativeSource AncestorType=Page}}" />
+                                            Click="OnRowRepack" Tag="{Binding}" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
@@ -559,27 +610,22 @@
                         BorderThickness="0,1,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
                         </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="回包格式:" FontSize="11" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
-                        <ComboBox Grid.Column="1" Width="92" Height="26" FontSize="11"
-                                  Style="{StaticResource GlassComboBox}" Margin="0,0,6,0"
-                                  ItemsSource="{Binding FsTypes}"
-                                  SelectedItem="{Binding RepackFsType, Mode=TwoWay}" />
-                        <ComboBox Grid.Column="2" Width="104" Height="26" FontSize="11"
-                                  Style="{StaticResource GlassComboBox}"
-                                  ItemsSource="{Binding OutputFormats}"
-                                  SelectedItem="{Binding RepackOutputFormat, Mode=TwoWay}" />
+                        <TextBlock Grid.Column="0" Text="{Binding PartitionSelectionHint}"
+                                   FontSize="11" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource TextMutedBrush}" />
 
-                        <Button Grid.Column="4" Content="回包所选分区" Style="{StaticResource PrimaryButton}"
-                                Height="27" FontSize="11" Padding="14,0"
-                                Command="{Binding RepackSelectedPartitionCommand}" />
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="打开工作区目录" Style="{StaticResource PillButton}"
+                                    Height="28" FontSize="11" Padding="12,0" Margin="0,0,6,0"
+                                    Click="OnOpenWorkspaceDirClick" />
+                            <Button Content="{Binding RepackButtonLabel}" Style="{StaticResource PrimaryButton}"
+                                    Height="28" FontSize="11" Padding="14,0"
+                                    Click="OnRepackSelectedClick" />
+                        </StackPanel>
                     </Grid>
                 </Border>
             </Grid>
@@ -605,13 +651,19 @@
                         </Grid.ColumnDefinitions>
 
                         <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                            <CheckBox Content="全选当前列表镜像" IsThreeState="False" />
-                            <TextBlock Text="{Binding SelectedImagePaths.Count, StringFormat='(已选 {0} 项)'}"
+                            <TextBlock Text="待合成子分区镜像" FontSize="12" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding SelectedImagePaths.Count, StringFormat='(共 {0} 项)'}"
                                        FontSize="11" Margin="8,0,0,0"
                                        Foreground="{DynamicResource TextMutedBrush}" VerticalAlignment="Center" />
+                            <TextBlock Text="{Binding CapacitySummary}"
+                                       FontSize="11" Margin="12,0,0,0"
+                                       Foreground="{DynamicResource AccentBrush}" VerticalAlignment="Center" />
                         </StackPanel>
 
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button Content="从 OUT 载入" Style="{StaticResource PillButton}" Height="26" FontSize="11"
+                                    Padding="12,0" Margin="0,0,6,0" Command="{Binding LoadFromOutDirCommand}" />
                             <Button Content="添加镜像" Style="{StaticResource PillButton}" Height="26" FontSize="11"
                                     Padding="12,0" Margin="0,0,6,0" Click="OnAddSuperImagesClick" />
                             <Button Content="清空列表" Style="{StaticResource PillButton}" Height="26" FontSize="11"
@@ -650,9 +702,10 @@
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width="40" />
                                         <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="72" />
                                     </Grid.ColumnDefinitions>
 
-                                    <TextBlock Grid.Column="0" Text="□" FontSize="13"
+                                    <TextBlock Grid.Column="0" Text="•" FontSize="13"
                                                HorizontalAlignment="Center" VerticalAlignment="Center"
                                                Foreground="{DynamicResource TextMutedBrush}" />
 
@@ -660,49 +713,79 @@
                                                VerticalAlignment="Center" Margin="12,0,0,0"
                                                TextTrimming="CharacterEllipsis"
                                                Foreground="{DynamicResource TextPrimaryBrush}" />
+
+                                    <Button Grid.Column="2" Content="移除" Style="{StaticResource RowAction}"
+                                            HorizontalAlignment="Right" VerticalAlignment="Center"
+                                            Foreground="{DynamicResource TextMutedBrush}"
+                                            Click="OnRemoveSuperImageClick" Tag="{Binding}" />
                                 </Grid>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>
                 </Grid>
 
-                <Border Grid.Row="2" Padding="16,10"
+                <Border Grid.Row="2" Padding="16,12"
                         Background="{DynamicResource GlassShellBrush}"
                         BorderBrush="{DynamicResource SubtleHairlineBrush}"
                         BorderThickness="0,1,0,0">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="Auto" />
-                        </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
 
-                        <TextBlock Grid.Column="0" Text="分区组:" FontSize="11" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
-                        <TextBox Grid.Column="1" Width="170" Height="26" FontSize="11"
-                                 Style="{StaticResource GlassTextBox}" Margin="0,0,10,0"
-                                 Text="{Binding GroupName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                            <TextBlock Grid.Column="0" Text="分区组:" FontSize="11.5" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,6,0" />
+                            <TextBox Grid.Column="1" Width="178" Height="30" FontSize="12"
+                                     Style="{StaticResource GlassTextBox}" Margin="0,0,12,0"
+                                     Text="{Binding GroupName, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
 
-                        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                            <TextBlock Text="容量 (GB):" FontSize="11" VerticalAlignment="Center"
-                                       Foreground="{DynamicResource TextMutedBrush}" Margin="0,0,6,0" />
-                            <TextBox Width="56" Height="26" FontSize="11"
-                                     Style="{StaticResource GlassTextBox}"
-                                     Text="{Binding DeviceSizeGb, Mode=TwoWay}" />
-                            <CheckBox Content="Sparse 输出" FontSize="11" Margin="12,0,0,0"
-                                      VerticalAlignment="Center"
-                                      IsChecked="{Binding Sparse, Mode=TwoWay}" />
-                            <CheckBox Content="A/B 双槽位" FontSize="11" Margin="12,0,0,0"
-                                      VerticalAlignment="Center"
-                                      IsChecked="{Binding AbSlots, Mode=TwoWay}" />
-                        </StackPanel>
+                            <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBlock Text="容量 (GB):" FontSize="11.5" VerticalAlignment="Center"
+                                           Foreground="{DynamicResource TextSecondaryBrush}" Margin="0,0,6,0" />
+                                <TextBox Width="60" Height="30" FontSize="12"
+                                         Style="{StaticResource GlassTextBox}"
+                                         Text="{Binding DeviceSizeGbText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Content="自动估算" Style="{StaticResource PillButton}"
+                                        Height="28" FontSize="11" Padding="10,0" Margin="6,0,0,0"
+                                        Command="{Binding AutoEstimateSizeCommand}" />
+                                <CheckBox Content="Sparse 输出" Style="{StaticResource GlassCheckBox}"
+                                          FontSize="11.5" Margin="14,0,0,0"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          VerticalAlignment="Center"
+                                          IsChecked="{Binding Sparse, Mode=TwoWay}" />
+                                <CheckBox Content="A/B 双槽位" Style="{StaticResource GlassCheckBox}"
+                                          FontSize="11.5" Margin="12,0,0,0"
+                                          Foreground="{DynamicResource TextPrimaryBrush}"
+                                          VerticalAlignment="Center"
+                                          IsChecked="{Binding AbSlots, Mode=TwoWay}" />
+                            </StackPanel>
 
-                        <Button Grid.Column="4" Content="合成 super.img" Style="{StaticResource PrimaryButton}"
-                                Height="27" FontSize="11" Padding="14,0"
-                                Command="{Binding BuildSuperCommand}" />
-                    </Grid>
+                            <Button Grid.Column="4" Content="合成 super.img" Style="{StaticResource PrimaryButton}"
+                                    Height="30" FontSize="11.5" Padding="16,0"
+                                    Command="{Binding BuildSuperCommand}" />
+                        </Grid>
+
+                        <TextBlock Text="{Binding StatusHint}"
+                                   FontSize="11"
+                                   Margin="0,6,0,0"
+                                   Foreground="{DynamicResource TextMutedBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Visible" />
+                                    <Style.Triggers>
+                                        <Trigger Property="Text" Value="">
+                                            <Setter Property="Visibility" Value="Collapsed" />
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </StackPanel>
                 </Border>
             </Grid>
         </Border>

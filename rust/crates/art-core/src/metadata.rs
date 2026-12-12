@@ -50,6 +50,20 @@ fn parent_rel(path: &str) -> Option<String> {
     }
 }
 
+fn escape_selinux_regex(path: &str) -> String {
+    let mut out = String::with_capacity(path.len() + 8);
+    for ch in path.chars() {
+        if matches!(
+            ch,
+            '.' | '+' | '(' | ')' | '[' | ']' | '{' | '}' | '^' | '$' | '?' | '*' | '|'
+        ) {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
 pub fn autofill_partition_metadata(
     workspace_dir: &Path,
     config_dir: &Path,
@@ -59,6 +73,20 @@ pub fn autofill_partition_metadata(
     let fsconfig_path = config_dir.join(format!("{partition}_fsconfig.txt"));
     let contexts_path = config_dir.join(format!("{partition}_contexts.txt"));
     fs::create_dir_all(config_dir)?;
+
+    // 兼容 extract.erofs 等工具生成的 `_fs_config` / `_file_contexts`，避免丢失原生权限与 SELinux 标签
+    let legacy_fs = config_dir.join(format!("{partition}_fs_config"));
+    if (!fsconfig_path.exists() || fs::metadata(&fsconfig_path).map(|m| m.len() == 0).unwrap_or(false))
+        && legacy_fs.is_file()
+    {
+        let _ = fs::copy(&legacy_fs, &fsconfig_path);
+    }
+    let legacy_ctx = config_dir.join(format!("{partition}_file_contexts"));
+    if (!contexts_path.exists() || fs::metadata(&contexts_path).map(|m| m.len() == 0).unwrap_or(false))
+        && legacy_ctx.is_file()
+    {
+        let _ = fs::copy(&legacy_ctx, &contexts_path);
+    }
 
     let existing_fs_text = fs::read_to_string(&fsconfig_path).unwrap_or_default();
     let mut existing_fs_paths: HashSet<String> = existing_fs_text
@@ -97,6 +125,15 @@ pub fn autofill_partition_metadata(
     let mut new_fs_lines = Vec::new();
     let mut new_ctx_lines = Vec::new();
 
+    if existing_fs_paths.insert(partition.to_string()) {
+        new_fs_lines.push(format!("{partition} 0 0 0755"));
+    }
+    if !exact_ctx.contains_key(partition) {
+        let escaped_root = escape_selinux_regex(partition);
+        new_ctx_lines.push(format!("/{escaped_root} {fallback_label}"));
+        exact_ctx.insert(partition.to_string(), fallback_label.clone());
+    }
+
     if part_root.is_dir() {
         for entry in WalkDir::new(&part_root).into_iter().flatten() {
             let Ok(rel) = entry.path().strip_prefix(&part_root) else {
@@ -124,7 +161,7 @@ pub fn autofill_partition_metadata(
                     &dir_sub_ctx,
                     &fallback_label,
                 );
-                let escaped = full_rel.replace('.', r"\.");
+                let escaped = escape_selinux_regex(&full_rel);
                 new_ctx_lines.push(format!("/{escaped} {inherited}"));
                 exact_ctx.insert(full_rel, inherited);
             }
@@ -184,4 +221,28 @@ fn resolve_context(
         }
     }
     fallback.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn selinux_regex_escapes_special_chars() {
+        assert_eq!(
+            escape_selinux_regex("system/lib64/libstdc++.so.6"),
+            r"system/lib64/libstdc\+\+\.so\.6"
+        );
+        assert_eq!(
+            escape_selinux_regex("vendor/etc/foo(1)[a].xml"),
+            r"vendor/etc/foo\(1\)\[a\]\.xml"
+        );
+    }
+
+    #[test]
+    fn default_mode_for_bins_and_dirs() {
+        assert_eq!(default_mode("system/bin/sh", false), "0755");
+        assert_eq!(default_mode("system/etc/hosts", false), "0644");
+        assert_eq!(default_mode("system/etc", true), "0755");
+    }
 }

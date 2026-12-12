@@ -36,6 +36,7 @@ pub struct ToolchainDiagnostics {
 #[derive(Debug, Clone)]
 pub struct ToolchainPaths {
     pub backend: ExecutionBackend,
+    pub art_res_dir: PathBuf,
     pub native_bin_dir: PathBuf,
     pub e2fsprogs_dir: PathBuf,
     pub wsl_avbroot_bin: PathBuf,
@@ -60,10 +61,31 @@ impl ToolchainPaths {
 
         Self {
             backend,
+            art_res_dir: art_res_dir.to_path_buf(),
             native_bin_dir,
             e2fsprogs_dir,
             wsl_avbroot_bin,
         }
+    }
+
+    pub fn resolve_builtin_key(&self, key_mode: &str) -> Option<PathBuf> {
+        let filename = match key_mode.to_ascii_lowercase().as_str() {
+            "rsa2048" => "testkey_rsa2048.pem",
+            "rsa4096" => "testkey_rsa4096.pem",
+            _ => return None,
+        };
+        let mut candidates = Vec::new();
+        if let Some(parent) = self.art_res_dir.parent() {
+            candidates.push(parent.join("assets").join("keys").join(filename));
+        }
+        candidates.push(self.art_res_dir.join("keys").join(filename));
+        candidates.push(PathBuf::from("assets").join("keys").join(filename));
+        if let Ok(exe) = env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                candidates.push(dir.join("assets").join("keys").join(filename));
+            }
+        }
+        candidates.into_iter().find(|p| p.is_file())
     }
 
     pub fn find_tool(&self, name: &str) -> Option<PathBuf> {
@@ -85,6 +107,7 @@ impl ToolchainPaths {
     pub fn diagnose(&self) -> ToolchainDiagnostics {
         let checks = [
             ("avbroot", "AVB / OTA"),
+            ("imgkit", "通用解包/打包 (EXT4/EROFS/F2FS/Super)"),
             ("e2fsck", "EXT4 校验 (e2fsprogs)"),
             ("resize2fs", "EXT4 缩放 (e2fsprogs)"),
             ("make_ext4fs", "EXT4 打包"),
@@ -118,11 +141,16 @@ impl ToolchainPaths {
             })
             .collect();
 
-        let wsl_available = std::process::Command::new("wsl.exe")
-            .arg("--status")
-            .output()
-            .map(|o| o.status.success())
-            .unwrap_or(false);
+        let wsl_available = {
+            let mut cmd = std::process::Command::new("wsl.exe");
+            cmd.arg("--status");
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+            }
+            cmd.output().map(|o| o.status.success()).unwrap_or(false)
+        };
 
         ToolchainDiagnostics {
             backend: self.backend,

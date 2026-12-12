@@ -52,7 +52,7 @@
                         <TextBox Style="{StaticResource GlassTextBox}"
                                  Height="32"
                                  VerticalContentAlignment="Center"
-                                 Text="{Binding DeviceSizeGb, UpdateSourceTrigger=PropertyChanged}" />
+                                 Text="{Binding DeviceSizeGbText, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
                     </StackPanel>
                     <StackPanel Grid.Column="2" VerticalAlignment="Bottom">
                         <CheckBox Style="{StaticResource GlassCheckBox}"

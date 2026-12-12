@@ -66,10 +66,23 @@
                     <StackPanel Grid.Column="2">
                         <TextBlock Text="ART_WINDOWS_TOOLS 路径（留空默认 art-res/bin-win-amd64）"
                                    Style="{StaticResource FieldLabelText}" />
-                        <TextBox Style="{StaticResource GlassTextBox}"
-                                 Height="32"
-                                 VerticalContentAlignment="Center"
-                                 Text="{Binding WindowsToolsDir, UpdateSourceTrigger=PropertyChanged}" />
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="6" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBox Grid.Column="0"
+                                     Style="{StaticResource GlassTextBox}"
+                                     Height="32"
+                                     VerticalContentAlignment="Center"
+                                     Text="{Binding WindowsToolsDir, UpdateSourceTrigger=PropertyChanged}" />
+                            <Button Grid.Column="2"
+                                    Style="{StaticResource GlassButton}"
+                                    Content="浏览…"
+                                    Height="32"
+                                    Click="OnBrowseToolsDirClick" />
+                        </Grid>
                     </StackPanel>
 
                     <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Bottom">
@@ -187,11 +200,12 @@
                                 <Border Grid.Column="3"
                                         x:Name="StatusPill"
                                         Background="{DynamicResource TagSuperBg}"
-                                        CornerRadius="999"
-                                        Padding="8,1"
+                                        CornerRadius="6"
+                                        Padding="8,2"
                                         Width="52"
                                         VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding StatusText}"
+                                    <TextBlock x:Name="StatusPillText"
+                                               Text="{Binding StatusText}"
                                                FontSize="9.5"
                                                Foreground="{DynamicResource TagSuperFg}"
                                                HorizontalAlignment="Center" />
@@ -200,6 +214,7 @@
                             <DataTemplate.Triggers>
                                 <DataTrigger Binding="{Binding Found}" Value="True">
                                     <Setter TargetName="StatusPill" Property="Background" Value="{DynamicResource TagBootBg}" />
+                                    <Setter TargetName="StatusPillText" Property="Foreground" Value="{DynamicResource TagBootFg}" />
                                 </DataTrigger>
                             </DataTemplate.Triggers>
                         </DataTemplate>

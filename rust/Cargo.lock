@@ -48,6 +48,7 @@ dependencies = [
  "art-core",
  "serde_json",
  "tokio",
+ "tokio-util",
 ]
 
 [[package]]

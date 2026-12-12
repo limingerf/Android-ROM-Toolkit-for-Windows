@@ -1,3 +1,5 @@
+using System.Collections.Specialized;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -5,6 +7,7 @@ using Art.Desktop.Shell.Theming;
 using Art.Desktop.Shell.Views;
 using Art.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Win32;
 
 namespace Art.Desktop.Shell;
 
@@ -17,6 +20,7 @@ public partial class MainWindow : Window
     private readonly IServiceProvider _services;
     private bool _drawerExpanded;
     private bool _sidebarCollapsed;
+    private bool _initialized;
 
     public MainWindow(MainWindowViewModel viewModel, IServiceProvider services)
     {
@@ -24,18 +28,45 @@ public partial class MainWindow : Window
         DataContext = viewModel;
         InitializeComponent();
         FitToWorkingArea();
-        ApplyRoundedClip();
-        SizeChanged += (_, _) => ApplyRoundedClip();
+        ApplyWindowChromeGeometry();
+        SizeChanged += (_, _) =>
+        {
+            ApplyWindowChromeGeometry();
+            ApplyMacarons();
+        };
+        StateChanged += (_, _) => ApplyWindowChromeGeometry();
 
         Loaded += (_, _) =>
         {
+            if (_initialized) return;
+            _initialized = true;
+
             ApplyMacarons();
 
-            // The console bar and the cancel button are both driven by task
-            // state rather than by a plain binding: the web build toggles
-            // #console-progress-wrap with .hidden and disables #btn-cancel-task
-            // until a task id exists, and WPF has no equivalent without a
-            // converter per property.
+            var workspaceVm = _services.GetRequiredService<WorkspaceViewModel>();
+            var superVm = _services.GetRequiredService<SuperBuilderViewModel>();
+            workspaceVm.SetUiDispatcher(action => Dispatcher.BeginInvoke(action));
+            ProjectSelect.DataContext = workspaceVm;
+            ProjectPopupList.DataContext = workspaceVm;
+
+            if (!string.IsNullOrWhiteSpace(workspaceVm.ProjectRoot) && string.IsNullOrWhiteSpace(superVm.OutDir))
+            {
+                superVm.OutDir = Path.Combine(workspaceVm.ProjectRoot, "OUT");
+            }
+            workspaceVm.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(WorkspaceViewModel.ProjectRoot) &&
+                    !string.IsNullOrWhiteSpace(workspaceVm.ProjectRoot))
+                {
+                    superVm.OutDir = Path.Combine(workspaceVm.ProjectRoot, "OUT");
+                }
+                else if (e.PropertyName == nameof(WorkspaceViewModel.LastError) &&
+                         !string.IsNullOrWhiteSpace(workspaceVm.LastError))
+                {
+                    viewModel.AppendLog($"[ERROR] {workspaceVm.LastError}");
+                }
+            };
+
             viewModel.PropertyChanged += (_, e) =>
             {
                 switch (e.PropertyName)
@@ -45,15 +76,41 @@ public partial class MainWindow : Window
                         break;
                     case nameof(MainWindowViewModel.ActiveTaskId):
                         CancelTaskButton.IsEnabled = viewModel.ActiveTaskId != 0;
+                        UpdateConsoleProgress(viewModel);
+                        UpdateStatusDot(viewModel);
+                        if (viewModel.ActiveTaskId == 0)
+                        {
+                            if (!string.IsNullOrWhiteSpace(workspaceVm.ProjectRoot))
+                            {
+                                workspaceVm.RefreshProjectCommand.Execute(null);
+                            }
+                            if (viewModel.StatusText.StartsWith("任务已取消", StringComparison.Ordinal))
+                            {
+                                workspaceVm.ClearPendingQueue();
+                            }
+                            else
+                            {
+                                workspaceVm.TryRunNextQueuedTask();
+                            }
+                        }
+                        break;
+                    case nameof(MainWindowViewModel.StatusText):
+                        UpdateStatusDot(viewModel);
                         break;
                 }
             };
-            UpdateConsoleProgress(viewModel);
-            CancelTaskButton.IsEnabled = false;
 
-            // The header project picker is a real project switcher, so give it the
-            // workspace view-model instead of the shell view-model.
-            ProjectSelect.DataContext = _services.GetRequiredService<WorkspaceViewModel>();
+            viewModel.LogLines.CollectionChanged += (_, args) =>
+            {
+                if (args.Action == NotifyCollectionChangedAction.Add && _drawerExpanded && LogList.Items.Count > 0)
+                {
+                    LogList.ScrollIntoView(LogList.Items[^1]);
+                }
+            };
+
+            UpdateConsoleProgress(viewModel);
+            UpdateStatusDot(viewModel);
+            CancelTaskButton.IsEnabled = false;
 
             NavList.SelectedIndex = 0;
             Navigate("workspace");
@@ -84,6 +141,22 @@ public partial class MainWindow : Window
         // ColumnDefinition.Width is a GridLength, which DoubleAnimation cannot
         // drive, so the rail is resized with a plain assignment instead.
         SidebarColumn.Width = new GridLength(_sidebarCollapsed ? 64 : 196);
+        SidebarBorder.Padding = _sidebarCollapsed ? new Thickness(7, 10, 7, 10) : new Thickness(10);
+
+        var items = new[] { NavItem0, NavItem1, NavItem2, NavItem3, NavItem4 };
+        foreach (var item in items)
+        {
+            item.Padding = _sidebarCollapsed ? new Thickness(0, 7, 0, 7) : new Thickness(10, 7, 10, 7);
+            item.HorizontalContentAlignment = _sidebarCollapsed
+                ? HorizontalAlignment.Center
+                : HorizontalAlignment.Left;
+        }
+
+        var iconBoxes = new[] { NavIconBox0, NavIconBox1, NavIconBox2, NavIconBox3, NavIconBox4 };
+        foreach (var box in iconBoxes)
+        {
+            box.Margin = _sidebarCollapsed ? new Thickness(0) : new Thickness(0, 0, 10, 0);
+        }
 
         // Icon mode: the labels disappear rather than getting clipped.
         var labels = new[] { NavLabel0, NavLabel1, NavLabel2, NavLabel3, NavLabel4 };
@@ -106,18 +179,32 @@ public partial class MainWindow : Window
     private void OnStatusPillClick(object sender, RoutedEventArgs e) =>
         OnDrawerToggle(sender, e);
 
+    private void OnProjectSwitcherClick(object sender, RoutedEventArgs e)
+    {
+        var workspace = _services.GetRequiredService<WorkspaceViewModel>();
+        workspace.RefreshProjectList();
+        ProjectPopupEmptyText.Visibility = workspace.Projects.Count == 0
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        ProjectSwitcherPopup.IsOpen = !ProjectSwitcherPopup.IsOpen;
+    }
+
+    private void OnPopupProjectItemClick(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: ProjectEntry entry })
+        {
+            var workspace = _services.GetRequiredService<WorkspaceViewModel>();
+            workspace.SelectProject(entry);
+        }
+        ProjectSwitcherPopup.IsOpen = false;
+    }
+
     private void OnQuickNewProjectClick(object sender, RoutedEventArgs e)
     {
-        if (DataContext is not MainWindowViewModel shell) return;
-
-        if (_services.GetRequiredService<WorkspaceViewModel>() is not { } workspace) return;
-
-        // Jump to the dashboard, where "打开 / 初始化工程" is the entry point for
-        // creating a project. The Tauri build does the same thing via a prompt.
-        NavList.SelectedIndex = 0;
-        Navigate("workspace");
-        shell.StatusText = "就绪";
-        workspace.RefreshProjectCommand.Execute(null);
+        ProjectSwitcherPopup.IsOpen = false;
+        var workspace = _services.GetRequiredService<WorkspaceViewModel>();
+        var dlg = new NewProjectDialog(workspace) { Owner = this };
+        dlg.ShowDialog();
     }
 
     /// <summary>
@@ -144,20 +231,45 @@ public partial class MainWindow : Window
         }
     }
 
-    /// <summary>
-    /// A transparent WPF window cannot have rounded corners through the window
-    /// style alone, so the content is clipped to the same 20px radius the Tauri
-    /// shell uses. Recomputed on every resize because the clip is in absolute units.
-    /// </summary>
-    private void ApplyRoundedClip()
+    private void ApplyWindowChromeGeometry()
     {
         if (WindowFrame is null || ActualWidth <= 0 || ActualHeight <= 0)
         {
             return;
         }
 
-        WindowFrame.Clip = new RectangleGeometry(
-            new Rect(0, 0, ActualWidth, ActualHeight), 20, 20);
+        if (WindowState == WindowState.Maximized)
+        {
+            WindowFrame.Margin = new Thickness(7);
+            WindowFrame.CornerRadius = new CornerRadius(0);
+            if (HeaderBar is not null) HeaderBar.CornerRadius = new CornerRadius(0);
+            WindowFrame.Clip = null;
+        }
+        else
+        {
+            WindowFrame.Margin = new Thickness(0);
+            WindowFrame.CornerRadius = new CornerRadius(20);
+            if (HeaderBar is not null) HeaderBar.CornerRadius = new CornerRadius(20, 20, 0, 0);
+            WindowFrame.Clip = new RectangleGeometry(
+                new Rect(0, 0, ActualWidth, ActualHeight), 20, 20);
+        }
+    }
+
+    private void UpdateStatusDot(MainWindowViewModel vm)
+    {
+        if (HeaderStatusDot is null) return;
+        if (vm.ActiveTaskId != 0)
+        {
+            HeaderStatusDot.Fill = (Brush)FindResource("AccentBrush");
+        }
+        else if (vm.StatusText.StartsWith("失败", StringComparison.Ordinal))
+        {
+            HeaderStatusDot.Fill = new SolidColorBrush(Color.FromRgb(0xEF, 0x44, 0x44));
+        }
+        else
+        {
+            HeaderStatusDot.Fill = (Brush)FindResource("SuccessBrush");
+        }
     }
 
     /// <summary>
@@ -313,11 +425,11 @@ public partial class MainWindow : Window
                 page = _services.GetRequiredService<AvbOtaPage>();
                 break;
             default:
-                // The dashboard's "进入" action asks the shell to continue to
-                // the image pipeline, exactly like the Tauri card click.
                 var dashboard = _services.GetRequiredService<WorkspacePage>();
-                dashboard.SetNavigator(() =>
+                dashboard.SetNavigator(stage =>
                 {
+                    var imagesPage = _services.GetRequiredService<ImagesPage>();
+                    imagesPage.SelectStage(stage);
                     NavList.SelectedIndex = 1;
                     Navigate("images");
                 });

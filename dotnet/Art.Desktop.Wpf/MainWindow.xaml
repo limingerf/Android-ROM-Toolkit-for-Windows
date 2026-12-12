@@ -22,6 +22,7 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
     Title="{Binding ApplicationTitle}"
+    Icon="pack://application:,,,/Assets/app.ico"
     Width="1100"
     Height="620"
     MinWidth="900"
@@ -66,7 +67,8 @@
                 </Grid.RowDefinitions>
 
                 <!-- ==================== header (h-14) ==================== -->
-                <Border Grid.Row="0"
+                <Border x:Name="HeaderBar"
+                        Grid.Row="0"
                         Background="{DynamicResource TitlebarBrush}"
                         BorderBrush="{DynamicResource HairlineBrush}"
                         BorderThickness="0,0,0,1"
@@ -190,83 +192,198 @@
                             <Border Background="{DynamicResource GlassPillBrush}"
                                     BorderBrush="{DynamicResource HairlineBrush}"
                                     BorderThickness="1"
-                                    CornerRadius="999"
+                                    CornerRadius="6"
                                     Padding="7,2"
                                     Margin="8,0,0,0"
                                     VerticalAlignment="Center">
-                                <TextBlock Text="v1.2.12"
+                                <TextBlock Text="v2.0.0"
                                            FontFamily="JetBrains Mono, Consolas"
                                            FontSize="10"
                                            Foreground="{DynamicResource TextMutedBrush}" />
                             </Border>
                         </StackPanel>
 
-                        <!-- centred project chip · glass-pill px-3 py-1 gap-2 -->
-                        <Border Grid.Column="1"
-                                HorizontalAlignment="Center"
-                                VerticalAlignment="Center"
-                                shell:WindowChrome.IsHitTestVisibleInChrome="True"
-                                Background="{DynamicResource GlassPillBrush}"
-                                BorderBrush="{DynamicResource HairlineBrush}"
-                                BorderThickness="1"
-                                CornerRadius="999"
-                                Padding="12,4">
-                            <StackPanel Orientation="Horizontal">
-                                <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconFolderGit2}"
-                                      Width="12" Height="12" VerticalAlignment="Center" Margin="0,0,6,0" />
-                                <TextBlock Text="工程"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource TextMutedBrush}"
-                                           VerticalAlignment="Center"
-                                           Margin="0,0,6,0" />
+                        <!-- centred project switcher · in-app private projects dropdown -->
+                        <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Center">
+                            <Border x:Name="ProjectChipBorder"
+                                    Background="{DynamicResource GlassPillBrush}"
+                                    BorderBrush="{DynamicResource HairlineBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="10,4"
+                                    shell:WindowChrome.IsHitTestVisibleInChrome="True">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button x:Name="ProjectSwitcherButton"
+                                            Cursor="Hand"
+                                            ToolTip="点击切换私有目录中的工程"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Padding="0"
+                                            Click="OnProjectSwitcherClick">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <ContentPresenter />
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                        <StackPanel Orientation="Horizontal">
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconFolderGit2}"
+                                                  Width="13" Height="13" VerticalAlignment="Center" Margin="0,0,6,0" />
+                                            <TextBlock Text="工程"
+                                                       FontSize="12"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       VerticalAlignment="Center"
+                                                       Margin="0,0,6,0" />
+                                            <TextBlock x:Name="ProjectSelect"
+                                                       MinWidth="88" MaxWidth="190"
+                                                       VerticalAlignment="Center"
+                                                       Text="{Binding ProjectName}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       FontFamily="JetBrains Mono, Consolas"
+                                                       FontSize="11.5"
+                                                       FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}" />
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconChevronDown}"
+                                                  Width="13" Height="13" VerticalAlignment="Center" Margin="4,1,0,0" />
+                                        </StackPanel>
+                                    </Button>
 
-                                <!-- select#global-project-select. In Tauri this is a native
-                                     <select>, which the browser paints as bare text plus a
-                                     chevron; WPF's ComboBox brings its own chrome, so the
-                                     value and the chevron are drawn directly instead. -->
-                                <TextBlock x:Name="ProjectSelect"
-                                           MinWidth="90" MaxWidth="200"
-                                           VerticalAlignment="Center"
-                                           Text="{Binding ProjectName}"
-                                           TextTrimming="CharacterEllipsis"
-                                           FontFamily="JetBrains Mono, Consolas"
-                                           FontSize="11.5"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource TextPrimaryBrush}" />
+                                    <Border Width="1" Height="14"
+                                            Background="{DynamicResource HairlineBrush}"
+                                            Margin="8,0,6,0"
+                                            VerticalAlignment="Center" />
 
-                                <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconChevronDown}"
-                                      Width="13" Height="13" VerticalAlignment="Center" Margin="4,1,0,0" />
+                                    <!-- btn-quick-new-proj: opens in-app NewProjectDialog -->
+                                    <Button x:Name="QuickNewProject"
+                                            Width="22" Height="22" Padding="0"
+                                            Cursor="Hand"
+                                            ToolTip="新建私有工程"
+                                            Click="OnQuickNewProjectClick">
+                                        <Button.Template>
+                                            <ControlTemplate TargetType="Button">
+                                                <Border x:Name="Bg" Width="22" Height="22"
+                                                        CornerRadius="6"
+                                                        Background="#263B82F6">
+                                                    <TextBlock Text="+"
+                                                               FontSize="13"
+                                                               FontWeight="SemiBold"
+                                                               Foreground="{DynamicResource AccentBrush}"
+                                                               HorizontalAlignment="Center"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,-1,0,0" />
+                                                </Border>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Bg" Property="Background" Value="#403B82F6" />
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
+                                            </ControlTemplate>
+                                        </Button.Template>
+                                    </Button>
+                                </StackPanel>
+                            </Border>
 
-                                <!-- btn-quick-new-proj: 20x20 blue-tint circle -->
-                                <Button x:Name="QuickNewProject"
-                                        Width="20" Height="20" Padding="0"
-                                        Margin="6,0,0,0"
-                                        Cursor="Hand"
-                                        ToolTip="新建工程"
-                                        Click="OnQuickNewProjectClick">
-                                    <Button.Template>
-                                        <ControlTemplate TargetType="Button">
-                                            <Border x:Name="Bg" Width="20" Height="20"
-                                                    CornerRadius="10"
-                                                    Background="#263B82F6">
-                                                <TextBlock Text="+"
-                                                           FontSize="12"
-                                                           FontWeight="SemiBold"
-                                                           Foreground="{DynamicResource AccentBrush}"
-                                                           HorizontalAlignment="Center"
-                                                           VerticalAlignment="Center"
-                                                           Margin="0,-1,0,0" />
-                                            </Border>
-                                            <ControlTemplate.Triggers>
-                                                <Trigger Property="IsMouseOver" Value="True">
-                                                    <Setter TargetName="Bg" Property="Background" Value="#403B82F6" />
-                                                </Trigger>
-                                            </ControlTemplate.Triggers>
-                                        </ControlTemplate>
-                                    </Button.Template>
-                                </Button>
-                            </StackPanel>
-                        </Border>
+                            <Popup x:Name="ProjectSwitcherPopup"
+                                   PlacementTarget="{Binding ElementName=ProjectChipBorder}"
+                                   Placement="Bottom"
+                                   VerticalOffset="6"
+                                   StaysOpen="False"
+                                   AllowsTransparency="True"
+                                   PopupAnimation="Fade">
+                                <Border MinWidth="260" MaxWidth="340"
+                                        Background="{DynamicResource GlassPanelBrush}"
+                                        BorderBrush="{DynamicResource HairlineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="12"
+                                        Padding="8">
+                                    <Border.Effect>
+                                        <DropShadowEffect BlurRadius="18" Direction="270" Opacity="0.20" ShadowDepth="6" Color="#0F172A" />
+                                    </Border.Effect>
+                                    <StackPanel>
+                                        <TextBlock Text="应用私有工程列表"
+                                                   FontSize="10.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   Margin="6,2,6,6" />
+                                        <ScrollViewer MaxHeight="220" VerticalScrollBarVisibility="Auto">
+                                            <ItemsControl x:Name="ProjectPopupList" ItemsSource="{Binding Projects}">
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Button Tag="{Binding}"
+                                                                Click="OnPopupProjectItemClick"
+                                                                HorizontalContentAlignment="Stretch"
+                                                                Cursor="Hand"
+                                                                Margin="0,1">
+                                                            <Button.Template>
+                                                                <ControlTemplate TargetType="Button">
+                                                                    <Border x:Name="RowBg"
+                                                                            Background="Transparent"
+                                                                            CornerRadius="8"
+                                                                            Padding="8,6">
+                                                                        <Grid>
+                                                                            <Grid.ColumnDefinitions>
+                                                                                <ColumnDefinition Width="*" />
+                                                                                <ColumnDefinition Width="Auto" />
+                                                                            </Grid.ColumnDefinitions>
+                                                                            <StackPanel Grid.Column="0">
+                                                                                <TextBlock Text="{Binding Name}"
+                                                                                           FontSize="12"
+                                                                                           FontWeight="SemiBold"
+                                                                                           Foreground="{DynamicResource TextPrimaryBrush}"
+                                                                                           TextTrimming="CharacterEllipsis" />
+                                                                                <TextBlock FontSize="10"
+                                                                                           Foreground="{DynamicResource TextMutedBrush}">
+                                                                                    <Run Text="输入 " /><Run Text="{Binding InputCount, Mode=OneWay}" /><Run Text=" · 分区 " /><Run Text="{Binding PartitionCount, Mode=OneWay}" /><Run Text=" · 产物 " /><Run Text="{Binding OutputCount, Mode=OneWay}" />
+                                                                                </TextBlock>
+                                                                            </StackPanel>
+                                                                            <TextBlock Grid.Column="1"
+                                                                                       Text="当前"
+                                                                                       FontSize="10"
+                                                                                       FontWeight="SemiBold"
+                                                                                       Foreground="{DynamicResource AccentBrush}"
+                                                                                       VerticalAlignment="Center"
+                                                                                       Margin="8,0,0,0">
+                                                                                <TextBlock.Style>
+                                                                                    <Style TargetType="TextBlock">
+                                                                                        <Setter Property="Visibility" Value="Collapsed" />
+                                                                                        <Style.Triggers>
+                                                                                            <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                                                                                <Setter Property="Visibility" Value="Visible" />
+                                                                                            </DataTrigger>
+                                                                                        </Style.Triggers>
+                                                                                    </Style>
+                                                                                </TextBlock.Style>
+                                                                            </TextBlock>
+                                                                        </Grid>
+                                                                    </Border>
+                                                                    <ControlTemplate.Triggers>
+                                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                                            <Setter TargetName="RowBg" Property="Background" Value="{DynamicResource NavHoverBrush}" />
+                                                                        </Trigger>
+                                                                    </ControlTemplate.Triggers>
+                                                                </ControlTemplate>
+                                                            </Button.Template>
+                                                        </Button>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </ScrollViewer>
+                                        <TextBlock x:Name="ProjectPopupEmptyText"
+                                                   Text="暂无工程，点击下方新建"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource TextMutedBrush}"
+                                                   HorizontalAlignment="Center"
+                                                   Margin="0,8,0,8"
+                                                   Visibility="Collapsed" />
+                                        <Border Height="1" Background="{DynamicResource HairlineBrush}" Margin="4,6" />
+                                        <Button Content="+ 新建工程…"
+                                                Style="{StaticResource PrimaryButton}"
+                                                Height="30"
+                                                FontSize="11.5"
+                                                Click="OnQuickNewProjectClick" />
+                                    </StackPanel>
+                                </Border>
+                            </Popup>
+                        </Grid>
 
                         <!-- status pill + theme toggle -->
                         <StackPanel Grid.Column="2"
@@ -287,18 +404,9 @@
                                                 Background="{DynamicResource GlassPillBrush}"
                                                 BorderBrush="{DynamicResource HairlineBrush}"
                                                 BorderThickness="1"
-                                                CornerRadius="999"
-                                                Padding="12,4">
-                                            <StackPanel Orientation="Horizontal">
-                                                <Ellipse Width="6" Height="6"
-                                                         Fill="{DynamicResource SuccessBrush}"
-                                                         VerticalAlignment="Center"
-                                                         Margin="0,0,6,0" />
-                                                <TextBlock Text="{Binding StatusText}"
-                                                           FontSize="12"
-                                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           VerticalAlignment="Center" />
-                                            </StackPanel>
+                                                CornerRadius="8"
+                                                Padding="10,4">
+                                            <ContentPresenter />
                                         </Border>
                                         <ControlTemplate.Triggers>
                                             <Trigger Property="IsMouseOver" Value="True">
@@ -308,6 +416,17 @@
                                         </ControlTemplate.Triggers>
                                     </ControlTemplate>
                                 </Button.Template>
+                                <StackPanel Orientation="Horizontal">
+                                    <Ellipse x:Name="HeaderStatusDot"
+                                             Width="6" Height="6"
+                                             Fill="{DynamicResource SuccessBrush}"
+                                             VerticalAlignment="Center"
+                                             Margin="0,0,6,0" />
+                                    <TextBlock Text="{Binding StatusText}"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextSecondaryBrush}"
+                                               VerticalAlignment="Center" />
+                                </StackPanel>
                             </Button>
 
                             <Button Style="{StaticResource GhostButton}"
@@ -330,7 +449,8 @@
                     </Grid.ColumnDefinitions>
 
                     <!-- = aside#sidebar: w-196 rounded-2xl p-2.5 = -->
-                    <Border Grid.Column="0"
+                    <Border x:Name="SidebarBorder"
+                            Grid.Column="0"
                             Background="{DynamicResource GlassPanelBrush}"
                             BorderBrush="{DynamicResource HairlineBrush}"
                             BorderThickness="1"
@@ -347,46 +467,59 @@
                                      VerticalAlignment="Top"
                                      Background="Transparent"
                                      BorderThickness="0"
+                                     HorizontalContentAlignment="Stretch"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Disabled"
                                      SelectionChanged="OnNavSelectionChanged"
                                      ItemContainerStyle="{StaticResource NavItemStyle}">
-                                <ListBoxItem Tag="workspace">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconLayoutGrid}" Width="16" Height="16" Margin="0,0,8,0"
-                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock x:Name="NavLabel0" Text="工作台" FontSize="13.5" VerticalAlignment="Center" />
+                                <ListBoxItem x:Name="NavItem0" Tag="workspace" ToolTip="工作台">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="NavIconBox0" Width="26" Height="26" CornerRadius="7"
+                                                Background="#1F3B82F6" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconLayoutGrid}"
+                                                  Width="14" Height="14" Stroke="#2563EB" StrokeThickness="2" />
+                                        </Border>
+                                        <TextBlock x:Name="NavLabel0" Text="工作台" FontSize="13" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem Tag="images">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconLayers}" Width="16" Height="16" Margin="0,0,8,0"
-                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock x:Name="NavLabel1" Text="镜像处理" FontSize="13.5" VerticalAlignment="Center" />
+                                <ListBoxItem x:Name="NavItem1" Tag="images" ToolTip="镜像处理">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="NavIconBox1" Width="26" Height="26" CornerRadius="7"
+                                                Background="#1F8B5CF6" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconLayers}"
+                                                  Width="14" Height="14" Stroke="#7C3AED" StrokeThickness="2" />
+                                        </Border>
+                                        <TextBlock x:Name="NavLabel1" Text="镜像处理" FontSize="13" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem Tag="toolchain">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconWrench}" Width="16" Height="16" Margin="0,0,8,0"
-                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock x:Name="NavLabel2" Text="工具链与参数" FontSize="13.5" VerticalAlignment="Center" />
+                                <ListBoxItem x:Name="NavItem2" Tag="toolchain" ToolTip="工具链与参数">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="NavIconBox2" Width="26" Height="26" CornerRadius="7"
+                                                Background="#1FF59E0B" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconWrench}"
+                                                  Width="14" Height="14" Stroke="#D97706" StrokeThickness="2" />
+                                        </Border>
+                                        <TextBlock x:Name="NavLabel2" Text="工具链与参数" FontSize="13" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem Tag="avbota">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconShieldCheck}" Width="16" Height="16" Margin="0,0,8,0"
-                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock x:Name="NavLabel3" Text="高级工具" FontSize="13.5" VerticalAlignment="Center" />
+                                <ListBoxItem x:Name="NavItem3" Tag="avbota" ToolTip="高级工具">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="NavIconBox3" Width="26" Height="26" CornerRadius="7"
+                                                Background="#1F10B981" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconShieldCheck}"
+                                                  Width="14" Height="14" Stroke="#059669" StrokeThickness="2" />
+                                        </Border>
+                                        <TextBlock x:Name="NavLabel3" Text="高级工具" FontSize="13" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
-                                <ListBoxItem Tag="mcp">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconPlugZap}" Width="16" Height="16" Margin="0,0,8,0"
-                                                   Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ListBoxItem}}"
-                                                   VerticalAlignment="Center" />
-                                        <TextBlock x:Name="NavLabel4" Text="MCP 连接" FontSize="13.5" VerticalAlignment="Center" />
+                                <ListBoxItem x:Name="NavItem4" Tag="mcp" ToolTip="MCP 连接">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Border x:Name="NavIconBox4" Width="26" Height="26" CornerRadius="7"
+                                                Background="#1F06B6D4" Margin="0,0,10,0" VerticalAlignment="Center">
+                                            <Path Style="{StaticResource LucideIcon}" Data="{StaticResource IconPlugZap}"
+                                                  Width="14" Height="14" Stroke="#0891B2" StrokeThickness="2" />
+                                        </Border>
+                                        <TextBlock x:Name="NavLabel4" Text="MCP 连接" FontSize="13" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </ListBoxItem>
                             </ListBox>
@@ -399,7 +532,7 @@
                                 <DockPanel x:Name="FooterBackendRow" Margin="0,0,0,6">
                                     <Border DockPanel.Dock="Right"
                                             Background="{DynamicResource SuccessSoftBrush}"
-                                            CornerRadius="999"
+                                            CornerRadius="6"
                                             Padding="7,1"
                                             HorizontalAlignment="Right">
                                         <TextBlock Text="Native" FontSize="9.5"
@@ -471,7 +604,7 @@
                                                    Foreground="{DynamicResource TerminalTextBrush}"
                                                    VerticalAlignment="Center" />
                                         <Border Background="{DynamicResource TerminalChipBrush}"
-                                                CornerRadius="999"
+                                                CornerRadius="6"
                                                 Padding="7,1"
                                                 Margin="8,0,0,0"
                                                 VerticalAlignment="Center">

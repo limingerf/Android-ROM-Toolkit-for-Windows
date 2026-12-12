@@ -17,10 +17,11 @@ fn main() {
     let mut stdout = io::stdout();
 
     for line in stdin.lock().lines().map_while(Result::ok) {
-        if line.trim().is_empty() {
+        let clean = line.trim().trim_start_matches('\u{feff}');
+        if clean.is_empty() {
             continue;
         }
-        let Ok(req) = serde_json::from_str::<Value>(&line) else {
+        let Ok(req) = serde_json::from_str::<Value>(clean) else {
             continue;
         };
         let id = req.get("id").cloned().unwrap_or(Value::Null);
